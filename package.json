@@ -7,10 +7,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning tests/*.test.mts",
     "db:setup": "node scripts/setup-supabase-db.mjs",
     "db:migrate:content": "node scripts/migrate-content-scoring.mjs"
   },
   "dependencies": {
+    "@interhumanai/sdk": "^4.2.0",
     "@radix-ui/react-avatar": "^1.0.4",
     "@radix-ui/react-dialog": "^1.0.5",
     "@radix-ui/react-dropdown-menu": "^2.0.6",
@@ -22,7 +25,6 @@
     "@radix-ui/react-toast": "^1.1.5",
     "@radix-ui/react-tooltip": "^1.2.8",
     "@supabase/supabase-js": "^2.103.0",
-    "@vercel/blob": "^2.4.0",
     "@vercel/og": "^0.11.1",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.0",
@@ -35,14 +37,12 @@
     "recharts": "^2.12.2",
     "tailwind-merge": "^2.2.1",
     "tailwindcss-animate": "^1.0.7",
-    "ws": "^8.18.0",
     "zustand": "^4.5.1"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
-    "@types/ws": "^8.5.13",
     "autoprefixer": "^10.4.17",
     "eslint": "^8.56.0",
     "eslint-config-next": "14.1.0",

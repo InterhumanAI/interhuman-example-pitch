@@ -28,11 +28,11 @@ interface ScorePayload {
 }
 
 /**
- * Assemble the final pitch score from an analysis that was streamed live to the
- * proxy in the browser. The delivery analysis is already accumulated client-
- * side, and the proxy already produced a transcript — so unlike /api/pitch/
- * analyze this route does NO upload, NO server-side WebSocket, and NO Whisper
- * call. It just scores the content from the transcript and blends it in.
+ * Assemble the final pitch score from an analysis the browser accumulated
+ * while streaming the recording live to Inter-2 (`WS /v2/stream/analyze`).
+ * The route receives no media: it scores the delivery analysis and, when a
+ * transcript is supplied and OpenAI is configured, blends in a content score.
+ * The Inter-2 stream sends no transcript, so live pitches score on delivery.
  */
 export async function POST(request: Request) {
   let payload: ScorePayload;
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
 
   const mode = payload.mode || "free_pitch";
 
-  // Score content directly from the proxy transcript — no transcription step.
+  // Score content from the supplied transcript, if any — no transcription step.
   // Graceful degradation: any failure (or no transcript / no key) → delivery-only.
   let content: ContentScore | null = null;
   const transcript = (payload.transcript ?? "").trim();

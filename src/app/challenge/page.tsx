@@ -63,14 +63,13 @@ export default function ChallengePage() {
     saveUserStats(data.score.composite);
   };
 
-  // Live path: the recording streamed to the proxy during the 60s, so we score
-  // from the accumulated analysis + transcript (no upload, no Whisper).
+  // Live path: the recording streamed to Inter-2 from the browser during the
+  // 60s, so we score the accumulated analysis (no upload).
   const handleRecordingComplete = async (
     blob: Blob,
     recordedDuration: number,
     _videoId?: string,
     analysisResult?: InterhumanAnalysisResponse,
-    transcript?: string,
   ) => {
     setPageState("analyzing");
     setDuration(recordedDuration);
@@ -78,10 +77,9 @@ export default function ChallengePage() {
     setCompressStatus("Scoring your pitch…");
 
     if (!analysisResult) {
-      // The live stream didn't produce an analysis (e.g. Safari's live proxy
-      // path isn't available, or the proxy was briefly down). Fall back to
-      // the same upload-then-analyze path used for saved videos instead of
-      // failing outright — the user already has a usable recording.
+      // Live analysis couldn't run or failed for good. Fall back to the same
+      // upload-job path used for saved videos instead of failing outright —
+      // the user already has a usable recording.
       await analyzeSavedBlob(blob, recordedDuration);
       return;
     }
@@ -92,7 +90,6 @@ export default function ChallengePage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           analysis: analysisResult,
-          transcript: transcript ?? null,
           duration: recordedDuration,
           mode: "one_minute_challenge",
           userName: userName.trim() || null,
@@ -117,8 +114,8 @@ export default function ChallengePage() {
     }
   };
 
-  // Saved-video path: no live stream, so upload and analyze server-side via the
-  // legacy route. (Long saved videos may still hit ih5004 — live avoids it.)
+  // Saved-video path: no live stream, so analyze the file as an Inter-2 upload
+  // job and have the server score the finished job.
   const analyzeSavedBlob = async (blob: Blob, recordedDuration: number) => {
     setPageState("analyzing");
     setDuration(recordedDuration);

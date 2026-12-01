@@ -26,15 +26,13 @@ export default function RecordPitchPage() {
   const [currentVideoBlob, setCurrentVideoBlob] = useState<Blob | null>(null);
   const [compressStatus, setCompressStatus] = useState<string | null>(null);
 
-  // Live path: the recording already streamed to the proxy, so we have the
-  // accumulated analysis + transcript in hand. Assemble the final score from
-  // them — no upload, no server-side WebSocket.
+  // Live path: the recording already streamed to Inter-2 from the browser, so
+  // the accumulated analysis is in hand. The server only scores it — no upload.
   const handleRecordingComplete = async (
     blob: Blob,
     recordedDuration: number,
     videoId?: string,
     analysisResult?: InterhumanAnalysisResponse,
-    transcript?: string,
   ) => {
     setDuration(recordedDuration);
     setError(null);
@@ -43,10 +41,9 @@ export default function RecordPitchPage() {
     setPageState("analyzing");
 
     if (!analysisResult) {
-      // The live stream didn't produce an analysis (e.g. Safari's live proxy
-      // path isn't available, or the proxy was briefly down). Fall back to
-      // uploading the recorded blob and analyzing server-side instead of
-      // failing outright — the user already has a usable recording.
+      // Live analysis couldn't run or failed for good (e.g. the API briefly
+      // unavailable). Fall back to an Inter-2 upload job of the recording
+      // instead of failing outright — the user already has a usable recording.
       setCompressStatus("Uploading your pitch…");
       try {
         const data = await submitPitchAnalysis({
@@ -92,7 +89,6 @@ export default function RecordPitchPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           analysis: analysisResult,
-          transcript: transcript ?? null,
           duration: recordedDuration,
           mode: "free_pitch",
           consent: getConsentForSubmission(),
@@ -130,10 +126,9 @@ export default function RecordPitchPage() {
     }
   };
 
-  // Saved videos have no live stream (they were recorded earlier), so re-analysis
-  // uploads the blob and analyzes server-side via the legacy /api/pitch/analyze
-  // path. Known limitation: very long saved videos may still hit Interhuman's
-  // 32 MB frame limit (ih5004) on this path — live recordings avoid it.
+  // Saved videos have no live stream (they were recorded earlier), so
+  // re-analysis submits the file as an Inter-2 upload job (up to 100 MB) and
+  // the server scores the finished job.
   const reanalyzeSavedVideo = async (video: StoredVideo) => {
     setDuration(video.duration);
     setError(null);

@@ -11,15 +11,15 @@ import {
   formatStorageSize,
   StoredVideo,
 } from "@/lib/video-storage";
-import { PitchStreamClient } from "@/lib/interhuman/stream-client";
+import { PitchStreamClient } from "@/lib/interhuman/live-stream";
+import { STREAM_TIMESLICE_MS } from "@/lib/interhuman/limits";
 import { getSupportedMimeType } from "@/lib/video-compression";
 import type { InterhumanAnalysisResponse } from "@/types";
 
-// Emit a WebM chunk every 3s. Each chunk is streamed live to the Interhuman
-// stream-proxy as one binary WS frame (one analysis window) as MediaRecorder
-// produces it — no buffering, no server-side re-slicing. A 180s pitch yields
-// ~60 windows.
-const TIMESLICE_MS = 3000;
+// Emit a chunk every 3s (the API wants at least 3s of media per chunk). Each
+// chunk goes straight to Inter-2 (WS /v2/stream/analyze) as one binary frame,
+// in order, as MediaRecorder produces it — never re-sliced or reassembled.
+const TIMESLICE_MS = STREAM_TIMESLICE_MS;
 
 interface VideoRecorderProps {
   maxDuration?: number;
@@ -28,7 +28,6 @@ interface VideoRecorderProps {
     duration: number,
     videoId?: string,
     analysis?: InterhumanAnalysisResponse,
-    transcript?: string,
   ) => void;
   mode?: "free" | "challenge";
   pitchMode?: "free_pitch" | "one_minute_challenge" | "qa_practice";
@@ -54,14 +53,14 @@ export function VideoRecorder({
   // stop — analysis no longer uses them (each chunk is streamed live instead).
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
-  // Live stream to the Interhuman proxy; assembled analysis + transcript is
-  // returned by finish() when recording stops.
+  // Live Inter-2 stream; the accumulated analysis is returned by finish() when
+  // recording stops.
   const streamClientRef = useRef<PitchStreamClient | null>(null);
   // The in-flight finalize started on stop; handleSubmit awaits it. Resolves to
-  // the assembled analysis + transcript (or null if the stream was never set up).
+  // the accumulated analysis (or null if live analysis failed, in which case
+  // the caller analyzes the recording as an upload job instead).
   const finishPromiseRef = useRef<Promise<{
     analysis: InterhumanAnalysisResponse;
-    transcript: string;
   } | null> | null>(null);
   // Latest recorded duration, read inside recorder.onstop to bound the stream.
   const durationRef = useRef(0);
@@ -80,9 +79,8 @@ export function VideoRecorder({
   const [savedVideoId, setSavedVideoId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  // Set when the live analysis stream couldn't be established (e.g. Safari
-  // recording a codec the proxy doesn't stream well, or the proxy briefly
-  // down). Recording still proceeds — onRecordingComplete is called with no
+  // Set when the live analysis stream couldn't be established (e.g. the token
+  // route or the API briefly unavailable). Recording still proceeds — onRecordingComplete is called with no
   // analysisResult, and callers fall back to upload-then-analyze.
   const [liveAnalysisUnavailable, setLiveAnalysisUnavailable] = useState(false);
 
@@ -169,11 +167,9 @@ export function VideoRecorder({
     chunksRef.current = [];
     finishPromiseRef.current = null;
 
-    // Open the live analysis stream before recording. Some browsers/codecs
-    // (notably Safari, which records video/mp4 rather than WebM) aren't
-    // guaranteed to work with the live proxy, and the proxy itself may be
-    // briefly unavailable. Rather than blocking recording entirely, we record
-    // regardless and let the caller fall back to upload-then-analyze when no
+    // Open the live analysis stream before recording. If it can't be opened
+    // (or fails for good mid-recording), we record regardless and the caller
+    // falls back to analyzing the finished recording as an upload job when no
     // live analysisResult comes back (see onstop below).
     const client = new PitchStreamClient();
     setLiveAnalysisUnavailable(false);
@@ -367,7 +363,7 @@ export function VideoRecorder({
 
     // Wait for the live analysis stream to finalize (started on stop). The
     // promise never rejects — it resolves to null if the stream failed, in
-    // which case the page surfaces an error.
+    // which case the page analyzes the recording as an upload job.
     const result = (await finishPromiseRef.current) ?? null;
 
     onRecordingComplete(
@@ -375,7 +371,6 @@ export function VideoRecorder({
       duration,
       videoId || undefined,
       result?.analysis,
-      result?.transcript,
     );
   }, [recordedBlob, duration, onRecordingComplete, autoSave, savedVideoId, pitchMode, questionId, questionText]);
 
