@@ -146,12 +146,12 @@ export async function analyzeRecordingAsJob(args: {
 }): Promise<{ jobId: string }> {
   const { blob, clientRequestId, onStatus } = args;
 
-  const accessToken = await fetchClientToken("upload", clientRequestId);
-  const client = new InterhumanClient({ accessToken, clientRequestId });
-
   // A job a worker restart interrupted (ih1004) is not resumed: submit the
-  // file once more as a new job, with a new key.
+  // file once more as a new job, with a new key and a new token (each token's
+  // video budget and lifetime cover one submit and its polling).
   for (let round = 0; round < 2; round++) {
+    const accessToken = await fetchClientToken("upload", clientRequestId);
+    const client = new InterhumanClient({ accessToken, clientRequestId });
     onStatus?.("uploading");
     let job = await submitWithRetries(client, blob, clientRequestId);
     onStatus?.(job.status === "running" ? "running" : "queued");

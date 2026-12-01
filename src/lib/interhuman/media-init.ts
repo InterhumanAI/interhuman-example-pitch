@@ -57,3 +57,30 @@ export function initSegmentLength(bytes: Uint8Array): number {
   }
   return -1;
 }
+
+/**
+ * Offset of the first media unit that starts inside `bytes` — a WebM Cluster
+ * or a fragmented-MP4 `moof` box — or -1 if none does. A session opened after
+ * a reconnect starts from there (after the init segment), so it never
+ * receives the tail of a unit whose start went to the dropped session.
+ */
+export function firstMediaUnitOffset(bytes: Uint8Array, kind: "webm" | "mp4"): number {
+  if (kind === "webm") {
+    for (let i = 0; i + 3 < bytes.length; i++) {
+      if (startsWith(bytes, WEBM_CLUSTER_ID, i)) return i;
+    }
+    return -1;
+  }
+  for (let i = 0; i + 7 < bytes.length; i++) {
+    if (bytes[i + 4] === 0x6d && fourcc(bytes, i + 4) === "moof") {
+      const size = new DataView(bytes.buffer, bytes.byteOffset + i, 4).getUint32(0);
+      if (size >= 8) return i;
+    }
+  }
+  return -1;
+}
+
+/** Which container an init segment belongs to. */
+export function containerOf(init: Uint8Array): "webm" | "mp4" {
+  return startsWith(init, WEBM_EBML_MAGIC) ? "webm" : "mp4";
+}

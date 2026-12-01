@@ -11,7 +11,11 @@ import {
 import { StreamAnalysisAccumulator } from "@/lib/interhuman/analysis";
 import { fetchClientToken } from "@/lib/interhuman/browser-token";
 import { STREAM_TIMESLICE_MS } from "@/lib/interhuman/limits";
-import { initSegmentLength } from "@/lib/interhuman/media-init";
+import {
+  containerOf,
+  firstMediaUnitOffset,
+  initSegmentLength,
+} from "@/lib/interhuman/media-init";
 import type { InterhumanAnalysisResponse } from "@/types";
 
 /**
@@ -94,6 +98,7 @@ export class PitchStreamClient {
   private readonly queue: QueuedChunk[] = [];
   private nextIndex = 0;
   private initSegment: Blob | null = null;
+  private container: "webm" | "mp4" = "webm";
   /** Whether the current session has received the init segment. */
   private sessionHasInit = false;
   private minChunkBytes = 0;
@@ -171,7 +176,10 @@ export class PitchStreamClient {
     try {
       const bytes = new Uint8Array(await first.arrayBuffer());
       const length = initSegmentLength(bytes);
-      if (length > 0) this.initSegment = first.slice(0, length, first.type);
+      if (length > 0) {
+        this.initSegment = first.slice(0, length, first.type);
+        this.container = containerOf(bytes);
+      }
     } catch {
       /* no init segment → no reconnect */
     }
@@ -221,9 +229,25 @@ export class PitchStreamClient {
       clearTimeout(timer);
     }
 
+    // The socket can close between session.ready and here; handleClose
+    // ignores closes while connecting, so treat that as a failed attempt.
+    if (this.stream !== stream || !stream.isOpen) {
+      this.unbind();
+      if (this.stream === stream) this.stream = null;
+      throw new Error("Live analysis connection closed while opening the session");
+    }
+
+    let offset = offsetSeconds;
+    if (offset > 0) {
+      await this.alignQueueToMediaUnit();
+      // Whole chunks may have been dropped; start where the first one sent does.
+      const first = this.queue[0]?.index ?? this.nextIndex;
+      offset = (first * STREAM_TIMESLICE_MS) / 1000;
+    }
+
     stream.updateConfig({ include: [...ANALYSIS_INCLUDE] });
-    this.acc.beginSession(offsetSeconds);
-    this.sessionHasInit = offsetSeconds === 0;
+    this.acc.beginSession(offset);
+    this.sessionHasInit = offset === 0;
     this.sessionCount++;
     this.phase = "open";
     this.flush(false);
@@ -301,6 +325,26 @@ export class PitchStreamClient {
       .finally(() => {
         this.reconnecting = null;
       });
+  }
+
+  /**
+   * Before a reconnected session's first frame: drop queued bytes up to the
+   * first WebM Cluster / MP4 `moof` that starts in them, so the new session
+   * gets the init segment followed by whole media units, never the tail of a
+   * unit that began in the dropped session.
+   */
+  private async alignQueueToMediaUnit(): Promise<void> {
+    while (this.queue.length > 0) {
+      const head = this.queue[0];
+      const bytes = new Uint8Array(await head.blob.arrayBuffer());
+      const at = firstMediaUnitOffset(bytes, this.container);
+      if (at === 0) return;
+      if (at > 0) {
+        head.blob = head.blob.slice(at, head.blob.size, head.blob.type);
+        return;
+      }
+      this.queue.shift();
+    }
   }
 
   /**

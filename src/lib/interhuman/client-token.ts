@@ -81,8 +81,8 @@ function originOf(value: string | undefined): string | null {
 
 /**
  * The browser origins allowed to use this app's client tokens:
- * `NEXT_PUBLIC_APP_URL`, the URLs Vercel gives the deployment, and localhost
- * when running `next dev`.
+ * `NEXT_PUBLIC_APP_URL` and the URLs Vercel gives the deployment. Under
+ * `next dev`, localhost on any port is allowed too (see isAllowedOrigin).
  */
 export function allowedOrigins(): Set<string> {
   const origins = new Set<string>();
@@ -95,11 +95,22 @@ export function allowedOrigins(): Set<string> {
     const origin = originOf(candidate);
     if (origin) origins.add(origin);
   }
-  if (process.env.NODE_ENV === "development") {
-    origins.add("http://localhost:3000");
-    origins.add("http://127.0.0.1:3000");
-  }
   return origins;
+}
+
+/** Under `next dev`, any localhost port is this app. */
+function isLocalDevOrigin(origin: string): boolean {
+  if (process.env.NODE_ENV !== "development") return false;
+  try {
+    const { protocol, hostname } = new URL(origin);
+    return protocol === "http:" && (hostname === "localhost" || hostname === "127.0.0.1");
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedOrigin(origin: string): boolean {
+  return allowedOrigins().has(origin) || isLocalDevOrigin(origin);
 }
 
 /**
@@ -113,7 +124,7 @@ export async function mintClientToken(args: {
 }): Promise<MintedClientToken> {
   const { purpose, origin, clientRequestId } = args;
 
-  if (!origin || !allowedOrigins().has(origin)) {
+  if (!origin || !isAllowedOrigin(origin)) {
     throw new ClientTokenError(
       "This origin may not request analysis tokens. Set NEXT_PUBLIC_APP_URL to the app's URL.",
       403,

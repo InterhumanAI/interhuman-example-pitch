@@ -111,18 +111,19 @@ export class StreamAnalysisAccumulator {
    */
   signalUpdated(data: SignalUpdatedData): void {
     const type = data.signal_type as SignalType;
-    const probability = toProbability(data.probability);
     const current = this.open.get(type);
     if (!current) {
       this.open.set(type, {
         start: this.at(data.start),
-        probability,
+        probability: toProbability(data.probability),
         rationale: data.rationale ?? "",
       });
       return;
     }
-    if (higher(probability, current.probability)) {
-      current.probability = probability;
+    // An update without a probability says nothing about it; don't let the
+    // `medium` default upgrade a `low` signal.
+    if (data.probability && higher(data.probability, current.probability)) {
+      current.probability = data.probability;
       current.rationale = data.rationale ?? current.rationale;
     }
   }
@@ -189,11 +190,30 @@ export class StreamAnalysisAccumulator {
     return {
       signals,
       engagement_state: engagementStates,
-      conversation_quality: this.overall
-        ? { overall: this.overall, timeline: [...this.timeline] }
-        : undefined,
+      conversation_quality: conversationQuality(this.overall, [...this.timeline]),
     };
   }
+}
+
+/**
+ * Neutral overall scores, used when the API sent a timeline but no overall
+ * values (as earlier versions of this app did), so the timeline isn't lost.
+ */
+const NEUTRAL_OVERALL: ConversationQualityValues = {
+  quality_index: 50,
+  energy: 50,
+  rapport: 50,
+  authority: 50,
+  learning: 50,
+  clarity: 50,
+};
+
+function conversationQuality(
+  overall: ConversationQualityValues | null | undefined,
+  timeline: TimelineEntry[],
+): InterhumanAnalysisResponse["conversation_quality"] {
+  if (!overall && timeline.length === 0) return undefined;
+  return { overall: overall ?? NEUTRAL_OVERALL, timeline };
 }
 
 /**
@@ -231,8 +251,6 @@ export function analysisFromUploadJob(
   return {
     signals,
     engagement_state: engagementStates,
-    conversation_quality: cq?.overall
-      ? { overall: cq.overall, timeline: cq.timeline ?? [] }
-      : undefined,
+    conversation_quality: conversationQuality(cq?.overall, cq?.timeline ?? []),
   };
 }

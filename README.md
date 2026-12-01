@@ -82,7 +82,7 @@ Open [http://localhost:3000](http://localhost:3000) to see the app.
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | No | Supabase publishable key (`sb_publishable_...`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | No | Supabase secret key (`sb_secret_...`; server-side only; omitting it disables the leaderboard) |
 | `NEXT_PUBLIC_APP_URL` | On a custom domain | Public site URL, used for share links and metadata. The token route mints Interhuman client tokens only for this origin, Vercel's own deployment URLs (`VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`) and, under `npm run dev`, `http://localhost:3000` |
-| `OPENAI_API_KEY` | No | Enables content (transcript) scoring where a transcript is available |
+| `OPENAI_API_KEY` | No | Content (transcript) scoring. It runs only when a transcript reaches `/api/pitch/score`; the Inter-2 stream and `inter-2` upload jobs return none, so pitches currently score on delivery |
 | `OPENAI_BASE_URL` | No | OpenAI endpoint, e.g. `https://eu.api.openai.com/v1` for EU data residency |
 
 Example `.env`:

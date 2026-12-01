@@ -26,6 +26,8 @@ interface AnalyzePayload {
 
 const JOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]{1,256}$/;
+/** Upload token lifetime (900 s) plus scoring slack. */
+const MAX_JOB_AGE_MS = 20 * 60_000;
 
 /**
  * Score a recording the browser analyzed as an Inter-2 upload job.
@@ -33,7 +35,9 @@ const PRINTABLE_ASCII = /^[\x20-\x7e]{1,256}$/;
  * The browser uploads the recording straight to Interhuman, so no media
  * reaches this route: it only reads the finished job back with the API key
  * (`GET /v2/upload/jobs/{job_id}`) and scores that result, so the score never
- * rests on analysis the browser sent.
+ * rests on analysis values the browser sent. (It does not stop a caller from
+ * scoring the same fresh job twice; the live path's /api/pitch/score trusts
+ * the browser's analysis outright.)
  */
 export async function POST(request: Request) {
   let payload: AnalyzePayload;
@@ -92,6 +96,16 @@ export async function POST(request: Request) {
     }
     console.error("[/api/pitch/analyze] job read failed", err);
     return NextResponse.json({ error: "Couldn't read the analysis." }, { status: 502 });
+  }
+
+  // Only score fresh jobs: a job stays readable for 24 h, and this demo has
+  // no record of which jobs it already scored.
+  const ageMs = Date.now() - Date.parse(job.created_at);
+  if (!(ageMs < MAX_JOB_AGE_MS)) {
+    return NextResponse.json(
+      { error: "That analysis is too old to score. Please analyze again." },
+      { status: 410 },
+    );
   }
 
   if (job.status !== "completed" || !job.result) {

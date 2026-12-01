@@ -5,7 +5,7 @@ import {
   StreamAnalysisAccumulator,
   analysisFromUploadJob,
 } from "../src/lib/interhuman/analysis.ts";
-import { initSegmentLength } from "../src/lib/interhuman/media-init.ts";
+import { containerOf, firstMediaUnitOffset, initSegmentLength } from "../src/lib/interhuman/media-init.ts";
 
 const CQ = { quality_index: 70, energy: 60, rapport: 65, authority: 72, learning: 50, clarity: 80 };
 
@@ -98,4 +98,30 @@ test("init segment: fragmented MP4 init ends at the first moof", () => {
   assert.equal(initSegmentLength(bytes), 12 + 24);
   assert.equal(initSegmentLength(new Uint8Array([...box("ftyp"), ...box("moof")])), -1);
   assert.equal(initSegmentLength(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])), -1);
+});
+
+test("stream: an update without a probability doesn't upgrade a low signal", () => {
+  const acc = new StreamAnalysisAccumulator();
+  acc.signalDetected({ signal_type: "confidence", start: 0, probability: "low", rationale: "a" });
+  acc.signalUpdated({ signal_type: "confidence", start: 0, probability: null, rationale: null });
+  acc.signalEnded({ signal_type: "confidence", end: 4 });
+  assert.equal(acc.build(10).signals[0].probability, "low");
+});
+
+test("conversation quality: a timeline without overall values is kept", () => {
+  const acc = new StreamAnalysisAccumulator();
+  acc.conversationQualityUpdated({ overall: null, timeline: [{ start: 0, end: 6, values: CQ }] });
+  const cq = acc.build(10).conversation_quality;
+  assert.equal(cq?.timeline.length, 1);
+  assert.equal(cq?.overall.quality_index, 50);
+  assert.equal(acc.build(10).conversation_quality?.timeline.length, 1);
+});
+
+test("media units: first Cluster / moof inside a chunk", () => {
+  assert.equal(firstMediaUnitOffset(new Uint8Array([9, 9, 0x1f, 0x43, 0xb6, 0x75, 1]), "webm"), 2);
+  assert.equal(firstMediaUnitOffset(new Uint8Array([9, 9, 9]), "webm"), -1);
+  const mp4 = new Uint8Array([7, 7, ...box("moof", 2), ...box("mdat", 1)]);
+  assert.equal(firstMediaUnitOffset(mp4, "mp4"), 2);
+  assert.equal(containerOf(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])), "webm");
+  assert.equal(containerOf(new Uint8Array(box("ftyp"))), "mp4");
 });

@@ -44,8 +44,12 @@ export async function POST(request: Request) {
     const token = await mintClientToken({
       purpose: purpose as ClientTokenPurpose,
       origin: request.headers.get("origin"),
+      // Printable ASCII only: it travels as an HTTP header. Drop anything else.
       clientRequestId:
-        typeof body.clientRequestId === "string" ? body.clientRequestId : undefined,
+        typeof body.clientRequestId === "string" &&
+        /^[\x20-\x7e]{1,256}$/.test(body.clientRequestId)
+          ? body.clientRequestId
+          : undefined,
     });
     return NextResponse.json(token, {
       headers: { "cache-control": "no-store" },
