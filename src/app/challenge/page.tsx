@@ -14,6 +14,7 @@ import { CHALLENGE_STATS_STORAGE_KEY } from "@/lib/brand";
 import { getAllVideos, StoredVideo, formatStorageSize } from "@/lib/video-storage";
 import { submitPitchAnalysis } from "@/lib/submit-pitch-analysis";
 import { getConsentForSubmission } from "@/lib/consent";
+import { transcribeTake } from "@/lib/content-scoring";
 import type { PitchAnalyzeApiResponse } from "@/types/pitch-api";
 
 type PageState = "intro" | "record" | "analyzing" | "results" | "select-video";
@@ -22,6 +23,7 @@ export default function ChallengePage() {
   const [pageState, setPageState] = useState<PageState>("intro");
   const [analysis, setAnalysis] = useState<InterhumanAnalysisResponse | null>(null);
   const [pitchScore, setPitchScore] = useState<PitchScore | null>(null);
+  const [contentScoringEnabled, setContentScoringEnabled] = useState<boolean | undefined>();
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [userName, setUserName] = useState("");
@@ -58,6 +60,7 @@ export default function ChallengePage() {
   const applyResult = (data: PitchAnalyzeApiResponse) => {
     setAnalysis(data.analysis);
     setPitchScore(data.score);
+    setContentScoringEnabled(data.contentScoringEnabled);
     setSavedToLeaderboard(data.savedToLeaderboard || false);
     setPageState("results");
     saveUserStats(data.score.composite);
@@ -70,6 +73,7 @@ export default function ChallengePage() {
     recordedDuration: number,
     _videoId?: string,
     analysisResult?: InterhumanAnalysisResponse,
+    audioBlob?: Blob,
   ) => {
     setPageState("analyzing");
     setDuration(recordedDuration);
@@ -80,16 +84,19 @@ export default function ChallengePage() {
       // Live analysis couldn't run or failed for good. Fall back to the same
       // upload-job path used for saved videos instead of failing outright —
       // the user already has a usable recording.
-      await analyzeSavedBlob(blob, recordedDuration);
+      await analyzeSavedBlob(blob, recordedDuration, audioBlob);
       return;
     }
 
     try {
+      // Content scoring (when on): transcribe the take's audio first.
+      const transcript = await transcribeTake(audioBlob);
       const res = await fetch("/api/pitch/score", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           analysis: analysisResult,
+          transcript,
           duration: recordedDuration,
           mode: "one_minute_challenge",
           userName: userName.trim() || null,
@@ -116,7 +123,11 @@ export default function ChallengePage() {
 
   // Saved-video path: no live stream, so analyze the file as an Inter-2 upload
   // job and have the server score the finished job.
-  const analyzeSavedBlob = async (blob: Blob, recordedDuration: number) => {
+  const analyzeSavedBlob = async (
+    blob: Blob,
+    recordedDuration: number,
+    audioBlob?: Blob,
+  ) => {
     setPageState("analyzing");
     setDuration(recordedDuration);
     setError(null);
@@ -125,6 +136,7 @@ export default function ChallengePage() {
     try {
       const data = await submitPitchAnalysis({
         blob,
+        audioBlob,
         duration: recordedDuration,
         mode: "one_minute_challenge",
         userName: userName.trim() || undefined,
@@ -178,7 +190,7 @@ export default function ChallengePage() {
 
   const submitSelectedVideo = async () => {
     if (!selectedVideo) return;
-    await analyzeSavedBlob(selectedVideo.blob, selectedVideo.duration);
+    await analyzeSavedBlob(selectedVideo.blob, selectedVideo.duration, selectedVideo.audioBlob);
   };
 
   const cancelSelection = () => {
@@ -494,6 +506,7 @@ export default function ChallengePage() {
               mode="one_minute_challenge"
               onRetry={handleRetry}
               userName={userName || undefined}
+              contentScoringEnabled={contentScoringEnabled}
             />
           </div>
         )}

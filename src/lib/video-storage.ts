@@ -17,6 +17,8 @@ export interface StoredVideo {
   analyzed: boolean;
   score?: number;
   thumbnailUrl?: string;
+  /** Audio-only track of the take, kept for content scoring when it is on. */
+  audioBlob?: Blob;
   // Store full results for viewing later
   analysisResult?: {
     pitchScore: {

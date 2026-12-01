@@ -8,4 +8,6 @@ export type PitchAnalyzeApiResponse = {
   pitchId: string | null;
   scoreId: string | null;
   savedToLeaderboard?: boolean;
+  /** Whether the developer turned content scoring on (OPENAI_API_KEY). */
+  contentScoringEnabled?: boolean;
 };

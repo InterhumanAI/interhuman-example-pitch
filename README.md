@@ -15,7 +15,7 @@ An example application demonstrating how to build with [Interhuman AI's](https:/
 - **Social Share Cards**: Generate PNG images of your pitch scores for sharing on LinkedIn/X
 - **Real-time Leaderboard**: Compete with other founders and track your ranking
 - **Local Video Storage**: Videos are stored in your browser (IndexedDB), never uploaded to this app's servers
-- **Direct to Interhuman**: The browser streams the recording live to Inter-2 with the [Interhuman SDK](https://www.npmjs.com/package/@interhumanai/sdk); the server only mints short-lived client tokens
+- **Direct to Interhuman**: The browser streams the recording live to Inter-2 with the [Interhuman SDK](https://www.npmjs.com/package/@interhumanai/sdk); the server only mints short-lived client tokens (and, with optional content scoring on, passes the take's audio to OpenAI for transcription without keeping it)
 
 ## Data Storage
 
@@ -82,8 +82,8 @@ Open [http://localhost:3000](http://localhost:3000) to see the app.
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | No | Supabase publishable key (`sb_publishable_...`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | No | Supabase secret key (`sb_secret_...`; server-side only; omitting it disables the leaderboard) |
 | `NEXT_PUBLIC_APP_URL` | On a custom domain | Public site URL, used for share links and metadata. The token route mints Interhuman client tokens only for this origin, Vercel's own deployment URLs (`VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`) and, under `npm run dev`, `http://localhost:3000` |
-| `OPENAI_API_KEY` | No | Content (transcript) scoring. It runs only when a transcript reaches `/api/pitch/score`; the Inter-2 stream and `inter-2` upload jobs return none, so pitches currently score on delivery |
-| `OPENAI_BASE_URL` | No | OpenAI endpoint, e.g. `https://eu.api.openai.com/v1` for EU data residency |
+| `OPENAI_API_KEY` | No | Turns on content scoring (server-side only). See [Content scoring](#content-scoring-optional) |
+| `OPENAI_BASE_URL` | No | OpenAI endpoint, e.g. `https://eu.api.openai.com/v1` for EU data residency (needs a key from an EU-residency OpenAI project) |
 
 Example `.env`:
 ```env
@@ -97,6 +97,18 @@ SUPABASE_SERVICE_ROLE_KEY=sb_secret_your_secret_key_here
 ```
 
 For production variable names only, see [`.env.production.example`](.env.production.example).
+
+## Content scoring (optional)
+
+Inter-2 scores **how** you pitch. Content scoring adds **what** you said, scored by OpenAI. It's off until you set `OPENAI_API_KEY`: in `.env` for local development, or in your host's environment variables (Vercel → **Settings** → **Environment Variables**) for a deployment. Set `OPENAI_BASE_URL=https://eu.api.openai.com/v1` as well to keep OpenAI processing in the EU.
+
+When it's on:
+
+1. While recording, the browser also records the take's audio on its own (a small audio-only track, about 32 kbps).
+2. After the take, the browser sends that audio to `POST /api/pitch/transcribe`. The server transcribes it with OpenAI (`src/lib/transcribe-pitch.ts`). The audio is held in memory for that one request: it's never stored or logged.
+3. The browser passes the transcript to `/api/pitch/score` (live takes) or `/api/pitch/analyze` (upload jobs). There, OpenAI scores it, and the content score is blended with the delivery score. The transcript is saved with the score when Supabase is configured.
+
+When it's off, pitches score on delivery only, and the results page says content scoring is off. If you turn it on for a public deployment, say so in your privacy policy: OpenAI then receives your users' audio. This app's own policy (`src/app/privacy/page.tsx`) already covers both cases.
 
 ## Supabase Setup (Optional)
 
@@ -145,6 +157,7 @@ src/
 │   └── api/
 │       ├── interhuman/token/route.ts # Mints short-lived Interhuman client tokens
 │       ├── pitch/score/route.ts    # Scores a live-streamed analysis
+│       ├── pitch/transcribe/route.ts # Transcribes a take's audio (content scoring)
 │       ├── pitch/analyze/route.ts  # Reads a finished upload job and scores it
 │       ├── leaderboard/route.ts    # Leaderboard API
 │       └── share/image/route.tsx   # Share card image generation
@@ -258,6 +271,8 @@ The browser sends only the `job_id` to `/api/pitch/analyze`. The server reads th
 job back with the API key (`GET /v2/upload/jobs/{job_id}`) and scores that
 result, so a score never rests on analysis the browser could have changed.
 
+With content scoring on, the take's audio also goes to `/api/pitch/transcribe` (OpenAI), and the transcript rides along to the scoring route. See [Content scoring](#content-scoring-optional).
+
 Every request carries a client request ID (`X-Client-Request-Id`, or
 `ih_request_id` on the WebSocket handshake), shared across one pitch's token,
 stream and upload requests. Use it to find the pitch in Interhuman's records.
@@ -265,7 +280,7 @@ stream and upload requests. Use it to find the pitch in Interhuman's records.
 The API returns:
 
 - **Engagement**: engaged, disengaged, neutral (with timestamps)
-- **Social Signals**: confidence, hesitation, stress, uncertainty, agreement, etc., each with a probability (only `high` and `medium` count toward the score)
+- **Social Signals**: confidence, hesitation, uncertainty, agreement, etc., each with a probability (only `high` and `medium` count toward the score)
 - **Conversation Quality**: clarity, authority, energy, rapport, learning (0-100 scores)
 
 See the [Interhuman API documentation](https://docs.interhuman.ai) for more details.

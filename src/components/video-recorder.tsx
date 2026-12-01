@@ -14,6 +14,7 @@ import {
 import { PitchStreamClient } from "@/lib/interhuman/live-stream";
 import { STREAM_TIMESLICE_MS } from "@/lib/interhuman/limits";
 import { getSupportedMimeType } from "@/lib/video-compression";
+import { getSupportedAudioMimeType, isContentScoringEnabled } from "@/lib/content-scoring";
 import type { InterhumanAnalysisResponse } from "@/types";
 
 // Emit a chunk every 3s (the API wants at least 3s of media per chunk). Each
@@ -28,6 +29,8 @@ interface VideoRecorderProps {
     duration: number,
     videoId?: string,
     analysis?: InterhumanAnalysisResponse,
+    /** Audio-only track of the take, recorded only when content scoring is on. */
+    audioBlob?: Blob,
   ) => void;
   mode?: "free" | "challenge";
   pitchMode?: "free_pitch" | "one_minute_challenge" | "qa_practice";
@@ -68,6 +71,10 @@ export function VideoRecorder({
   // updater, which React StrictMode (dev) runs twice — without this it would
   // mint two sessions and open two WebSockets.
   const startingRef = useRef(false);
+  // Audio-only recording of the take, for content scoring (only when the
+  // developer turned it on with OPENAI_API_KEY). Resolves on stop.
+  const audioRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioBlobPromiseRef = useRef<Promise<Blob | null> | null>(null);
 
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -248,8 +255,40 @@ export function VideoRecorder({
       setIsRecording(false);
     };
 
+    // Content scoring: record the audio track on its own (small, ~32 kbps) so
+    // the take's audio can go to /api/pitch/transcribe after the take.
+    audioRecorderRef.current = null;
+    audioBlobPromiseRef.current = null;
+    const audioMime = getSupportedAudioMimeType();
+    const audioTracks = streamRef.current.getAudioTracks();
+    if (audioMime && audioTracks.length > 0 && (await isContentScoringEnabled())) {
+      try {
+        const audioRecorder = new MediaRecorder(new MediaStream(audioTracks), {
+          mimeType: audioMime,
+          audioBitsPerSecond: 32000,
+        });
+        const audioChunks: Blob[] = [];
+        audioRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+        audioBlobPromiseRef.current = new Promise((resolve) => {
+          audioRecorder.onstop = () =>
+            resolve(
+              audioChunks.length
+                ? new Blob(audioChunks, { type: audioMime.split(";")[0] })
+                : null,
+            );
+          audioRecorder.onerror = () => resolve(null);
+        });
+        audioRecorderRef.current = audioRecorder;
+      } catch (err) {
+        console.warn("Audio-only recording unavailable; scoring delivery only:", err);
+      }
+    }
+
     try {
       recorder.start(TIMESLICE_MS);
+      audioRecorderRef.current?.start();
       setIsRecording(true);
       setDuration(0);
     } catch (err) {
@@ -267,6 +306,8 @@ export function VideoRecorder({
       // recorder.onstop kicks off the stream finalize once the last chunk flushes.
       mediaRecorderRef.current.stop();
       mediaRecorderRef.current = null;
+      if (audioRecorderRef.current?.state === "recording") audioRecorderRef.current.stop();
+      audioRecorderRef.current = null;
       startingRef.current = false;
       setIsRecording(false);
       setIsPaused(false);
@@ -284,6 +325,9 @@ export function VideoRecorder({
     streamClientRef.current = null;
     finishPromiseRef.current = null;
     mediaRecorderRef.current = null;
+    if (audioRecorderRef.current?.state === "recording") audioRecorderRef.current.stop();
+    audioRecorderRef.current = null;
+    audioBlobPromiseRef.current = null;
     startingRef.current = false;
     if (videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
@@ -314,6 +358,7 @@ export function VideoRecorder({
         createdAt: new Date(),
         analyzed: false,
         thumbnailUrl,
+        audioBlob: (await audioBlobPromiseRef.current) ?? undefined,
       };
 
       await saveVideo(storedVideo);
@@ -353,6 +398,7 @@ export function VideoRecorder({
           createdAt: new Date(),
           analyzed: false,
           thumbnailUrl,
+          audioBlob: (await audioBlobPromiseRef.current) ?? undefined,
         };
         await saveVideo(storedVideo);
         setSavedVideoId(videoId);
@@ -365,12 +411,14 @@ export function VideoRecorder({
     // promise never rejects — it resolves to null if the stream failed, in
     // which case the page analyzes the recording as an upload job.
     const result = (await finishPromiseRef.current) ?? null;
+    const audioBlob = (await audioBlobPromiseRef.current) ?? undefined;
 
     onRecordingComplete(
       recordedBlob,
       duration,
       videoId || undefined,
       result?.analysis,
+      audioBlob,
     );
   }, [recordedBlob, duration, onRecordingComplete, autoSave, savedVideoId, pitchMode, questionId, questionText]);
 

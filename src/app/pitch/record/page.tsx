@@ -12,6 +12,7 @@ import { InterhumanAnalysisResponse, PitchScore } from "@/types";
 import { StoredVideo, updateVideoAnalyzed } from "@/lib/video-storage";
 import { submitPitchAnalysis } from "@/lib/submit-pitch-analysis";
 import { getConsentForSubmission } from "@/lib/consent";
+import { transcribeTake } from "@/lib/content-scoring";
 import type { PitchAnalyzeApiResponse } from "@/types/pitch-api";
 import { ArrowLeft, Loader2 } from "lucide-react";
 
@@ -21,6 +22,8 @@ export default function RecordPitchPage() {
   const [pageState, setPageState] = useState<PageState>("record");
   const [analysis, setAnalysis] = useState<InterhumanAnalysisResponse | null>(null);
   const [pitchScore, setPitchScore] = useState<PitchScore | null>(null);
+  // From the scoring response; undefined for results reopened from storage.
+  const [contentScoringEnabled, setContentScoringEnabled] = useState<boolean | undefined>();
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [currentVideoBlob, setCurrentVideoBlob] = useState<Blob | null>(null);
@@ -33,6 +36,7 @@ export default function RecordPitchPage() {
     recordedDuration: number,
     videoId?: string,
     analysisResult?: InterhumanAnalysisResponse,
+    audioBlob?: Blob,
   ) => {
     setDuration(recordedDuration);
     setError(null);
@@ -48,6 +52,7 @@ export default function RecordPitchPage() {
       try {
         const data = await submitPitchAnalysis({
           blob,
+          audioBlob,
           duration: recordedDuration,
           mode: "free_pitch",
           videoId,
@@ -59,6 +64,7 @@ export default function RecordPitchPage() {
         });
         setAnalysis(data.analysis);
         setPitchScore(data.score);
+        setContentScoringEnabled(data.contentScoringEnabled);
         setPageState("results");
 
         if (videoId && data.score) {
@@ -84,11 +90,14 @@ export default function RecordPitchPage() {
     }
 
     try {
+      // Content scoring (when on): transcribe the take's audio first.
+      const transcript = await transcribeTake(audioBlob);
       const res = await fetch("/api/pitch/score", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           analysis: analysisResult,
+          transcript,
           duration: recordedDuration,
           mode: "free_pitch",
           consent: getConsentForSubmission(),
@@ -107,6 +116,7 @@ export default function RecordPitchPage() {
       const data = (await res.json()) as PitchAnalyzeApiResponse;
       setAnalysis(data.analysis);
       setPitchScore(data.score);
+      setContentScoringEnabled(data.contentScoringEnabled);
       setPageState("results");
 
       if (videoId && data.score) {
@@ -139,6 +149,7 @@ export default function RecordPitchPage() {
     try {
       const data = await submitPitchAnalysis({
         blob: video.blob,
+        audioBlob: video.audioBlob,
         duration: video.duration,
         mode: "free_pitch",
         videoId: video.id,
@@ -151,6 +162,7 @@ export default function RecordPitchPage() {
       });
       setAnalysis(data.analysis);
       setPitchScore(data.score);
+      setContentScoringEnabled(data.contentScoringEnabled);
       setPageState("results");
 
       if (data.score) {
@@ -174,6 +186,7 @@ export default function RecordPitchPage() {
     if (video.analyzed && video.analysisResult) {
       setDuration(video.duration);
       setPitchScore(video.analysisResult.pitchScore as PitchScore);
+      setContentScoringEnabled(undefined);
       setAnalysis({
         signals: video.analysisResult.signals,
         engagement_states: [],
@@ -189,6 +202,7 @@ export default function RecordPitchPage() {
     if (video.analysisResult) {
       setDuration(video.duration);
       setPitchScore(video.analysisResult.pitchScore as PitchScore);
+      setContentScoringEnabled(undefined);
       setAnalysis({
         signals: video.analysisResult.signals,
         engagement_states: [],
@@ -298,6 +312,7 @@ export default function RecordPitchPage() {
               mode="free_pitch"
               videoBlob={currentVideoBlob || undefined}
               onRetry={handleRetry}
+              contentScoringEnabled={contentScoringEnabled}
             />
           </div>
         )}

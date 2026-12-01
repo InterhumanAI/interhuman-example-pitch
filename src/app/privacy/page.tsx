@@ -28,7 +28,7 @@ export default function PrivacyPolicyPage() {
 
       <main className="container mx-auto px-4 py-12 max-w-3xl">
         <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-muted-foreground mb-8">Last updated: October 2026</p>
+        <p className="text-muted-foreground mb-8">Last updated: December 2026</p>
 
         <div className="prose prose-neutral dark:prose-invert max-w-none space-y-8">
           <section>
@@ -107,7 +107,11 @@ export default function PrivacyPolicyPage() {
               </li>
               <li className="flex gap-2">
                 <span className="text-primary">•</span>
-                <span>If live analysis isn&apos;t available (e.g. some browsers, or re-analyzing a saved video), we instead upload the recording to our storage, send it to Interhuman AI for analysis, and delete our copy immediately once analysis finishes — whether it succeeds or fails</span>
+                <span>If live analysis isn&apos;t available (e.g. some browsers, or re-analyzing a saved video), your browser uploads the recording directly to Interhuman AI for analysis. This app&apos;s servers never receive it.</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-primary">•</span>
+                <span>When content scoring is turned on for this app, the audio of your pitch (not the video) passes through this app&apos;s server to OpenAI to be transcribed, and OpenAI scores the transcript. This app doesn&apos;t keep the audio: it is held only in memory for that request. This is the only time any part of your recording reaches this app&apos;s servers.</span>
               </li>
             </ul>
           </section>
@@ -140,10 +144,6 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-xl font-semibold mb-3">Retention</h2>
             <ul className="space-y-2 text-muted-foreground">
-              <li className="flex gap-2">
-                <span className="text-primary">•</span>
-                <span><strong className="text-foreground">Video/audio on our servers:</strong> deleted immediately after analysis completes — we don&apos;t keep a copy afterward</span>
-              </li>
               <li className="flex gap-2">
                 <span className="text-primary">•</span>
                 <span><strong className="text-foreground">Video on your device:</strong> kept until you delete it or clear your browser data — entirely under your control</span>
@@ -189,9 +189,8 @@ export default function PrivacyPolicyPage() {
               <li className="flex gap-2">
                 <span className="text-primary font-bold">•</span>
                 <div>
-                  <strong className="text-foreground">Vercel</strong> — Hosts this app and,
-                  when a recording is uploaded (the fallback path above), briefly stores the
-                  video/audio in Vercel Blob until analysis deletes it. See{" "}
+                  <strong className="text-foreground">Vercel</strong> — Hosts this app. It
+                  never receives your recording. See{" "}
                   <a
                     href="https://vercel.com/legal/privacy-policy"
                     className="text-primary hover:underline"
@@ -214,6 +213,40 @@ export default function PrivacyPolicyPage() {
                     rel="noopener noreferrer"
                   >
                     Supabase&apos;s Privacy Policy
+                  </a>.
+                </div>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-primary font-bold">•</span>
+                <div>
+                  <strong className="text-foreground">OpenAI</strong> — Only when content
+                  scoring is turned on for this app: transcribes the audio of your pitch and
+                  scores the transcript. How long OpenAI keeps API data is set by its{" "}
+                  <a
+                    href="https://openai.com/policies/business-terms/"
+                    className="text-primary hover:underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    business terms
+                  </a>{" "}
+                  and{" "}
+                  <a
+                    href="https://openai.com/enterprise-privacy/"
+                    className="text-primary hover:underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    API data commitments
+                  </a>
+                  . See{" "}
+                  <a
+                    href="https://openai.com/policies/privacy-policy/"
+                    className="text-primary hover:underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    OpenAI&apos;s Privacy Policy
                   </a>.
                 </div>
               </li>
@@ -301,10 +334,10 @@ export default function PrivacyPolicyPage() {
             <h2 className="text-xl font-semibold mb-3">Automated Scoring</h2>
             <p className="text-muted-foreground leading-relaxed">
               The scores and feedback you receive are generated automatically from the
-              Interhuman analysis described above. The Interhuman analysis
-              is an emotion recognition system: it infers behavioral and social
-              signals — such as confidence, hesitation, stress, or engagement — from
-              your facial expressions, body language and voice. These are probabilistic
+              Interhuman analysis described above. The Interhuman analysis detects
+              behavioral and social signals, such as confidence, hesitation or
+              engagement, from observable cues in your video and voice. It
+              doesn&apos;t identify or infer emotions. These are probabilistic
               estimates, not facts about you. The results are informational only — intended to help you practice —
               and are not used to make any decision about you.
             </p>

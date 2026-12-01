@@ -3,6 +3,7 @@
 import { newClientRequestId } from "@interhumanai/sdk";
 
 import { getConsentForSubmission } from "@/lib/consent";
+import { transcribeTake } from "@/lib/content-scoring";
 import { analyzeRecordingAsJob } from "@/lib/interhuman/upload-job";
 import type { PitchAnalyzeApiResponse } from "@/types/pitch-api";
 
@@ -20,6 +21,11 @@ export type StreamingAnalysisCallbacks = {
 
 export type SubmitPitchAnalysisMeta = {
   blob: Blob;
+  /**
+   * Audio-only track of the take. When content scoring is on, it's sent to
+   * /api/pitch/transcribe while the upload job runs.
+   */
+  audioBlob?: Blob;
   duration: number;
   mode: string;
   videoId?: string;
@@ -40,8 +46,10 @@ export type SubmitPitchAnalysisMeta = {
 export async function submitPitchAnalysis(
   meta: SubmitPitchAnalysisMeta,
 ): Promise<PitchAnalyzeApiResponse> {
-  const { blob, duration, mode, userName, questionId, onStreamCallbacks } = meta;
+  const { blob, audioBlob, duration, mode, userName, questionId, onStreamCallbacks } = meta;
   const clientRequestId = `pitch-${newClientRequestId()}`;
+  // Resolves to null when content scoring is off or transcription fails.
+  const transcriptPromise = transcribeTake(audioBlob);
 
   let jobId: string;
   try {
@@ -60,6 +68,7 @@ export async function submitPitchAnalysis(
   }
 
   onStreamCallbacks?.onProcessing?.();
+  const transcript = await transcriptPromise;
 
   const res = await fetch("/api/pitch/analyze", {
     method: "POST",
@@ -67,6 +76,7 @@ export async function submitPitchAnalysis(
     body: JSON.stringify({
       jobId,
       clientRequestId,
+      transcript,
       duration,
       mode,
       userName: userName ?? null,

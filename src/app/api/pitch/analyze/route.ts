@@ -6,10 +6,14 @@ import { NextResponse } from "next/server";
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
 import { getInterhumanApiKey } from "@/lib/interhuman";
 import { analysisFromUploadJob } from "@/lib/interhuman/analysis";
+import {
+  contentScoreFromTranscript,
+  isContentScoringEnabled,
+} from "@/lib/transcribe-pitch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 interface AnalyzePayload {
   /** The completed `POST /v2/upload/analyze` job the browser submitted. */
@@ -18,6 +22,8 @@ interface AnalyzePayload {
   clientRequestId?: string | null;
   duration?: number;
   mode?: string;
+  /** From /api/pitch/transcribe, when content scoring is on. */
+  transcript?: string | null;
   userName?: string | null;
   questionId?: string | null;
   /** Consent record captured client-side before recording started — see src/lib/consent.ts. */
@@ -117,20 +123,27 @@ export async function POST(request: Request) {
 
   try {
     const analysis = analysisFromUploadJob(job.result);
+    // The job measured the file itself; prefer that to the client's timer.
+    const scoredDuration =
+      job.result.duration_seconds > 0 ? job.result.duration_seconds : duration;
+    const content = await contentScoreFromTranscript({
+      transcript: payload.transcript,
+      durationSeconds: scoredDuration,
+      mode,
+    });
     const result = await completePitchAnalysis({
       analysis,
-      // The job measured the file itself; prefer that to the client's timer.
-      duration:
-        job.result.duration_seconds > 0 ? job.result.duration_seconds : duration,
+      duration: scoredDuration,
       mode,
       userName: payload.userName ?? null,
       questionId: payload.questionId ?? null,
       consent: payload.consent ?? null,
-      // Content (transcript) scoring is off for upload jobs: the Inter-2
-      // upload result carries no transcript.
-      content: null,
+      content,
     });
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      contentScoringEnabled: isContentScoringEnabled(),
+    });
   } catch (err) {
     console.error("[/api/pitch/analyze] scoring failed", err);
     const message = err instanceof Error ? err.message : "Analysis failed";

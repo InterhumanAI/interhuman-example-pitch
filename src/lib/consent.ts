@@ -4,8 +4,9 @@
  * GDPR consent gate for camera/mic recordings.
  *
  * Recording a pitch sends video/audio to Interhuman AI for behavioral
- * analysis (streamed live, or uploaded and deleted after analysis as a
- * fallback), and — always, for this deployment — data is used under
+ * analysis (streamed live, or uploaded straight from the browser as a
+ * fallback), when content scoring is on sends the audio through this app's
+ * server to OpenAI for transcription (not kept), and — always, for this deployment — data is used under
  * Interhuman's Model Improvement Program (MIP) to help train their models.
  * These are third-party processing purposes the user must be informed of and
  * explicitly agree to before we ever touch the camera/microphone.
@@ -21,7 +22,7 @@
 const CONSENT_STORAGE_KEY = "thepitchpractice_consent";
 
 /** Bump this whenever the disclosure text in <ConsentGate> materially changes. */
-export const CONSENT_VERSION = 9;
+export const CONSENT_VERSION = 10;
 
 export interface ConsentRecord {
   version: number;

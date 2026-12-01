@@ -3,18 +3,15 @@ import "server-only";
 import { NextResponse } from "next/server";
 
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
-import { buildContentScore } from "@/lib/transcript-scoring";
-import { getOpenAIKey } from "@/lib/openai/client";
-import type { ContentScore, InterhumanAnalysisResponse } from "@/types";
+import {
+  contentScoreFromTranscript,
+  isContentScoringEnabled,
+} from "@/lib/transcribe-pitch";
+import type { InterhumanAnalysisResponse } from "@/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-// Below this many characters the transcript is treated as empty/silent and
-// content scoring is skipped rather than fed garbage to the LLM. Mirrors the
-// threshold in transcribe-pitch.ts.
-const MIN_TRANSCRIPT_CHARS = 15;
 
 interface ScorePayload {
   analysis?: InterhumanAnalysisResponse;
@@ -30,9 +27,9 @@ interface ScorePayload {
 /**
  * Assemble the final pitch score from an analysis the browser accumulated
  * while streaming the recording live to Inter-2 (`WS /v2/stream/analyze`).
- * The route receives no media: it scores the delivery analysis and, when a
- * transcript is supplied and OpenAI is configured, blends in a content score.
- * The Inter-2 stream sends no transcript, so live pitches score on delivery.
+ * The route receives no media: it scores the delivery analysis and, when
+ * content scoring is on (OPENAI_API_KEY) and the browser got a transcript from
+ * /api/pitch/transcribe, blends in a content score.
  */
 export async function POST(request: Request) {
   let payload: ScorePayload;
@@ -54,23 +51,13 @@ export async function POST(request: Request) {
 
   const mode = payload.mode || "free_pitch";
 
-  // Score content from the supplied transcript, if any — no transcription step.
-  // Graceful degradation: any failure (or no transcript / no key) → delivery-only.
-  let content: ContentScore | null = null;
-  const transcript = (payload.transcript ?? "").trim();
-  const apiKey = getOpenAIKey();
-  if (apiKey && transcript.length >= MIN_TRANSCRIPT_CHARS) {
-    try {
-      content = await buildContentScore({
-        transcript,
-        durationSeconds: duration,
-        mode,
-        apiKey,
-      });
-    } catch (err) {
-      console.error("[/api/pitch/score] content scoring failed", err);
-    }
-  }
+  // Graceful degradation: content scoring off, no transcript, or any failure
+  // → delivery-only.
+  const content = await contentScoreFromTranscript({
+    transcript: payload.transcript,
+    durationSeconds: duration,
+    mode,
+  });
 
   try {
     const result = await completePitchAnalysis({
@@ -82,7 +69,10 @@ export async function POST(request: Request) {
       consent: payload.consent ?? null,
       content,
     });
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      contentScoringEnabled: isContentScoringEnabled(),
+    });
   } catch (err) {
     console.error("[/api/pitch/score] failed", err);
     const message = err instanceof Error ? err.message : "Scoring failed";

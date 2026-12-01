@@ -15,6 +15,11 @@ interface ResultsDisplayProps {
   videoBlob?: Blob;
   onRetry?: () => void;
   userName?: string;
+  /**
+   * Whether content scoring is on for this deployment (OPENAI_API_KEY set),
+   * from the scoring response. Undefined for results reopened from storage.
+   */
+  contentScoringEnabled?: boolean;
 }
 
 export function ResultsDisplay({
@@ -25,6 +30,7 @@ export function ResultsDisplay({
   videoBlob,
   onRetry,
   userName,
+  contentScoringEnabled,
 }: ResultsDisplayProps) {
   const signals = analysis.signals || [];
   const hasConversationQuality = pitchScore.hasConversationQuality !== false;
@@ -82,15 +88,38 @@ export function ResultsDisplay({
         videoBlob={videoBlob}
       />
 
-      {/* Content / transcript analysis — only shown when a content score exists
-          (it's off when no content-scoring provider is configured). */}
-      {hasContentScore && pitchScore.content && (
+      {/* Content / transcript analysis. Content scoring runs only when the
+          developer set OPENAI_API_KEY; otherwise say it's off. */}
+      {hasContentScore && pitchScore.content ? (
         <ContentBreakdown
           content={pitchScore.content}
           composite={pitchScore.composite}
           deliveryComposite={pitchScore.deliveryComposite}
         />
-      )}
+      ) : contentScoringEnabled !== undefined ? (
+        <div className="flex items-start gap-3 p-4 bg-muted/50 border rounded-lg max-w-2xl mx-auto">
+          <AlertCircle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
+          <div className="text-sm">
+            {contentScoringEnabled ? (
+              <>
+                <p className="font-medium">Content analysis unavailable</p>
+                <p className="text-muted-foreground mt-1">
+                  We couldn&apos;t transcribe and score what you said for this pitch.
+                  This score reflects your delivery only.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">Content scoring is off</p>
+                <p className="text-muted-foreground mt-1">
+                  This app isn&apos;t set up to score what you said, so this score
+                  reflects your delivery only.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex justify-center gap-4 pt-4">
         <Button variant="outline" size="lg" onClick={onRetry} className="gap-2">
