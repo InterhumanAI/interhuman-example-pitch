@@ -48,7 +48,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden origin" }, { status: 403, headers: NO_STORE });
   }
 
-  const declared = Number(request.headers.get("content-length") ?? "0");
+  // Refuse bodies of unknown length (chunked) too: formData() buffers the
+  // whole body before the file size can be checked.
+  const declared = Number(request.headers.get("content-length") ?? "NaN");
+  if (!Number.isFinite(declared)) {
+    return NextResponse.json({ error: "Content-Length required" }, { status: 411, headers: NO_STORE });
+  }
   if (declared > MAX_AUDIO_BYTES + 64 * 1024) {
     return NextResponse.json({ error: "Audio too large" }, { status: 413, headers: NO_STORE });
   }

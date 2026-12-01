@@ -128,6 +128,9 @@ export function VideoRecorder({
 
   useEffect(() => {
     startCamera();
+    // Ask once, now, whether content scoring is on, so starting a take never
+    // waits on it.
+    void isContentScoringEnabled();
     return () => stopCamera();
   }, [startCamera, stopCamera]);
 
@@ -288,7 +291,15 @@ export function VideoRecorder({
 
     try {
       recorder.start(TIMESLICE_MS);
-      audioRecorderRef.current?.start();
+      // The audio-only track is optional: if it won't start, record video
+      // anyway and score delivery only.
+      try {
+        audioRecorderRef.current?.start();
+      } catch (err) {
+        console.warn("Audio-only recording unavailable; scoring delivery only:", err);
+        audioRecorderRef.current = null;
+        audioBlobPromiseRef.current = null;
+      }
       setIsRecording(true);
       setDuration(0);
     } catch (err) {

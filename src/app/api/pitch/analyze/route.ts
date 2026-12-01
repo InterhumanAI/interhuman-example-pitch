@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
 import { getInterhumanApiKey } from "@/lib/interhuman";
 import { analysisFromUploadJob } from "@/lib/interhuman/analysis";
+import { isAllowedOrigin } from "@/lib/interhuman/client-token";
 import {
   contentScoreFromTranscript,
   isContentScoringEnabled,
@@ -127,7 +128,10 @@ export async function POST(request: Request) {
     const scoredDuration =
       job.result.duration_seconds > 0 ? job.result.duration_seconds : duration;
     const content = await contentScoreFromTranscript({
-      transcript: payload.transcript,
+      // Only this app's pages may spend its OpenAI key on content scoring.
+    transcript: isAllowedOrigin(request.headers.get("origin") ?? "")
+      ? payload.transcript
+      : null,
       durationSeconds: scoredDuration,
       mode,
     });

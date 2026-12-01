@@ -18,6 +18,9 @@ const TRANSCRIBE_MODEL = "whisper-1";
 // Below this many characters the transcript is treated as empty/silent and
 // content scoring is skipped rather than fed garbage to the LLM.
 export const MIN_TRANSCRIPT_CHARS = 15;
+// A 3-minute pitch is roughly 500 words (~3,000 characters). Anything far
+// longer didn't come from one take; refuse it rather than spend tokens on it.
+export const MAX_TRANSCRIPT_CHARS = 8000;
 
 /** Whether the developer turned content scoring on (OPENAI_API_KEY is set). */
 export function isContentScoringEnabled(): boolean {
@@ -69,7 +72,11 @@ export async function transcribePitchAudio(args: {
 
 /**
  * Score what was said. Returns null when content scoring is off, the
- * transcript is missing or too short, or scoring fails.
+ * transcript is missing, too short or too long, or scoring fails.
+ *
+ * The transcript comes from the browser (via /api/pitch/transcribe), so like
+ * the live path's delivery analysis it is trusted as sent: this demo doesn't
+ * bind it to the take. Callers should check the request's origin first.
  */
 export async function contentScoreFromTranscript(args: {
   transcript: string | null | undefined;
@@ -79,6 +86,10 @@ export async function contentScoreFromTranscript(args: {
   const apiKey = getOpenAIKey();
   const transcript = (args.transcript ?? "").trim();
   if (!apiKey || transcript.length < MIN_TRANSCRIPT_CHARS) return null;
+  if (transcript.length > MAX_TRANSCRIPT_CHARS) {
+    console.warn("[transcribe-pitch] transcript too long, skipping content score");
+    return null;
+  }
 
   try {
     return await buildContentScore({

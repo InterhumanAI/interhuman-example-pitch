@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
+import { isAllowedOrigin } from "@/lib/interhuman/client-token";
 import {
   contentScoreFromTranscript,
   isContentScoringEnabled,
@@ -54,7 +55,10 @@ export async function POST(request: Request) {
   // Graceful degradation: content scoring off, no transcript, or any failure
   // → delivery-only.
   const content = await contentScoreFromTranscript({
-    transcript: payload.transcript,
+    // Only this app's pages may spend its OpenAI key on content scoring.
+    transcript: isAllowedOrigin(request.headers.get("origin") ?? "")
+      ? payload.transcript
+      : null,
     durationSeconds: duration,
     mode,
   });
