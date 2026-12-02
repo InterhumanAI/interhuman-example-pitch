@@ -192,7 +192,7 @@ The app uses Interhuman's Inter-2 model through the official TypeScript SDK,
 [`@interhumanai/sdk`](https://www.npmjs.com/package/@interhumanai/sdk). The
 browser talks to the Interhuman API directly. There is no proxy, and the API key
 never leaves the server: the server's only Interhuman job is to mint
-short-lived **client tokens** (`POST /v1/client_tokens`).
+short-lived **client tokens** (`POST /v2/client_tokens`).
 
 ### 1. Mint a client token (server)
 

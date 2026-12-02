@@ -13,7 +13,7 @@ import { MAX_PITCH_SECONDS } from "@/lib/interhuman/limits";
 
 /**
  * Mints short-lived Interhuman client tokens for the browser
- * (`POST /v1/client_tokens`). The API key stays on the server: the browser only
+ * (`POST /v2/client_tokens`). The API key stays on the server: the browser only
  * ever sees a token that is scoped to one surface, locked to this app's
  * origin, and capped to the video of one pitch.
  */
