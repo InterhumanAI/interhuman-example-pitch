@@ -13,6 +13,7 @@ import {
   RATE_LIMITS,
   checkRateLimit,
   clientIp,
+  ipKey,
   rateLimitResponse,
 } from "../src/lib/rate-limit.ts";
 import {
@@ -224,7 +225,41 @@ test("rate limit: the global limit applies across IPs", async () => {
   assert.equal((await checkRateLimit("transcribe", fromIp("192.0.2.1"), store)).allowed, false);
 });
 
-test("rate limit: a store failure lets the request through", async () => {
+test("rate limit: Vercel's own client-IP header comes first", () => {
+  const req = new Request("https://x/", {
+    headers: { "x-vercel-forwarded-for": "203.0.113.5", "x-forwarded-for": "198.51.100.9" },
+  });
+  assert.equal(clientIp(req), "203.0.113.5");
+});
+
+test("rate limit: IPv6 clients are keyed by their /64", () => {
+  assert.equal(ipKey("203.0.113.7"), "203.0.113.7");
+  assert.equal(ipKey("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+  assert.equal(ipKey("2001:0DB8:0001:0002:ffff:ffff:ffff:ffff"), "2001:db8:1:2::/64");
+  assert.equal(ipKey("2001:db8::5"), "2001:db8:0:0::/64");
+});
+
+test("rate limit: addresses in one IPv6 /64 share a limit", async () => {
+  const store = new MemoryRateLimitStore();
+  for (let i = 0; i < RATE_LIMITS.transcribe.perIp.requests; i++) {
+    await checkRateLimit("transcribe", fromIp(`2001:db8:1:2::${(i + 1).toString(16)}`), store);
+  }
+  assert.equal((await checkRateLimit("transcribe", fromIp("2001:db8:1:2::ffff"), store)).allowed, false);
+  assert.equal((await checkRateLimit("transcribe", fromIp("2001:db8:1:3::1"), store)).allowed, true);
+});
+
+test("rate limit: refused requests aren't counted", async () => {
+  let now = 0;
+  const store = new MemoryRateLimitStore(() => now);
+  const limit = { requests: 2, windowSeconds: 60 };
+  await store.hit("k", limit);
+  await store.hit("k", limit);
+  for (let i = 0; i < 5; i++) assert.equal((await store.hit("k", limit)).allowed, false);
+  now += 60_000;
+  assert.equal((await store.hit("k", limit)).allowed, true);
+});
+
+test("rate limit: a store failure falls back to counting in memory", async () => {
   const broken = {
     kind: "redis" as const,
     hit: async () => {
@@ -234,7 +269,11 @@ test("rate limit: a store failure lets the request through", async () => {
   const original = console.error;
   console.error = () => {};
   try {
-    assert.equal((await checkRateLimit("token", fromIp("203.0.113.7"), broken)).allowed, true);
+    const ip = fromIp("192.0.2.200");
+    for (let i = 0; i < RATE_LIMITS.token.perIp.requests; i++) {
+      assert.equal((await checkRateLimit("token", ip, broken)).allowed, true);
+    }
+    assert.equal((await checkRateLimit("token", ip, broken)).allowed, false);
   } finally {
     console.error = original;
   }

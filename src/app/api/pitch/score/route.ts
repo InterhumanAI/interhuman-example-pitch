@@ -3,7 +3,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
-import { rateLimitResponse } from "@/lib/rate-limit";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { isAllowedOrigin } from "@/lib/request-guards";
 import {
   contentScoreFromTranscript,
@@ -34,9 +34,6 @@ interface ScorePayload {
  * /api/pitch/transcribe, blends in a content score.
  */
 export async function POST(request: Request) {
-  const limited = await rateLimitResponse("score", request);
-  if (limited) return limited;
-
   let payload: ScorePayload;
   try {
     payload = (await request.json()) as ScorePayload;
@@ -59,9 +56,7 @@ export async function POST(request: Request) {
   // Graceful degradation: content scoring off, no transcript, or any failure
   // → delivery-only.
   const content = await contentScoreFromTranscript({
-    // Score content only for this app's pages. This stops cross-site browser
-    // use only (a script can forge Origin); the rate limit above bounds the rest.
-    transcript: isAllowedOrigin(request.headers.get("origin")) ? payload.transcript : null,
+    transcript: await transcriptToScore(request, payload.transcript),
     durationSeconds: duration,
     mode,
   });
@@ -85,4 +80,21 @@ export async function POST(request: Request) {
     const message = err instanceof Error ? err.message : "Scoring failed";
     return NextResponse.json({ error: message }, { status: 502 });
   }
+}
+
+/**
+ * The transcript to content-score, or null to score delivery alone. Only this
+ * app's pages get a content score; that stops cross-site browser use only (a
+ * script can forge Origin), so a pitch with a transcript is also counted
+ * against the "score" rate limit, and one past it is scored on delivery alone
+ * rather than refused. Other origins aren't counted.
+ */
+async function transcriptToScore(
+  request: Request,
+  transcript: string | null | undefined,
+): Promise<string | null> {
+  if (!transcript || !isContentScoringEnabled()) return null;
+  if (!isAllowedOrigin(request.headers.get("origin"))) return null;
+  const { allowed } = await checkRateLimit("score", request);
+  return allowed ? transcript : null;
 }

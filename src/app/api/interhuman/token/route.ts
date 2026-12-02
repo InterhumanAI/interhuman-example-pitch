@@ -8,6 +8,7 @@ import {
   type ClientTokenPurpose,
 } from "@/lib/interhuman/client-token";
 import { rateLimitResponse } from "@/lib/rate-limit";
+import { isAllowedOrigin } from "@/lib/request-guards";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +32,14 @@ export const maxDuration = 10;
  * caller can take.
  */
 export async function POST(request: Request) {
+  // Origin first: other websites' requests are refused without being counted,
+  // so they can't use up the global limit from their visitors' browsers.
+  if (!isAllowedOrigin(request.headers.get("origin"))) {
+    return NextResponse.json(
+      { error: "This origin may not request analysis tokens. Set NEXT_PUBLIC_APP_URL to the app's URL." },
+      { status: 403, headers: { "cache-control": "no-store" } },
+    );
+  }
   const limited = await rateLimitResponse("token", request);
   if (limited) return limited;
 

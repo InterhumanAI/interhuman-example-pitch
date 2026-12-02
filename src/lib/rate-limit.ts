@@ -28,20 +28,23 @@ interface Limit {
 }
 
 /**
- * One pitch mints one or two tokens (two if the live stream reconnects or an
+ * Per-IP limits are generous because a demo is often shown to a room sharing
+ * one IP (an office or event network). One pitch mints one or two tokens (two if the live stream reconnects or an
  * upload job is resubmitted), transcribes once and scores once.
  */
 export const RATE_LIMITS: Record<RateLimitedRoute, { perIp: Limit; global: Limit }> = {
   token: {
-    perIp: { requests: 20, windowSeconds: 10 * 60 },
+    perIp: { requests: 30, windowSeconds: 10 * 60 },
     global: { requests: 2000, windowSeconds: 24 * 60 * 60 },
   },
   transcribe: {
-    perIp: { requests: 10, windowSeconds: 10 * 60 },
+    perIp: { requests: 20, windowSeconds: 10 * 60 },
     global: { requests: 500, windowSeconds: 24 * 60 * 60 },
   },
+  // Counted only for a pitch with a transcript (the OpenAI content score); a
+  // refused one is scored on delivery alone rather than turned away.
   score: {
-    perIp: { requests: 10, windowSeconds: 10 * 60 },
+    perIp: { requests: 20, windowSeconds: 10 * 60 },
     global: { requests: 1000, windowSeconds: 24 * 60 * 60 },
   },
 };
@@ -79,8 +82,9 @@ export class MemoryRateLimitStore implements RateLimitStore {
       window = { count: 0, resetAt: now + limit.windowSeconds * 1000 };
       this.windows.set(key, window);
     }
-    window.count++;
-    const allowed = window.count <= limit.requests;
+    // Like the Redis sliding window, a refused request isn't counted.
+    const allowed = window.count < limit.requests;
+    if (allowed) window.count++;
     return {
       allowed,
       retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((window.resetAt - now) / 1000)),
@@ -121,6 +125,8 @@ class RedisRateLimitStore implements RateLimitStore {
 }
 
 let defaultStore: RateLimitStore | null = null;
+/** Used when the Redis store errors, so a broken Redis never turns limits off. */
+const errorFallbackStore = new MemoryRateLimitStore();
 
 /** Upstash Redis when it's configured, else this instance's memory. */
 export function rateLimitStore(env: NodeJS.ProcessEnv = process.env): RateLimitStore {
@@ -142,20 +148,44 @@ export function rateLimitStore(env: NodeJS.ProcessEnv = process.env): RateLimitS
 }
 
 /**
- * The caller's IP. On Vercel, `x-forwarded-for` is set by the platform (a
- * client's own value is overwritten), and its first entry is the client.
+ * The caller's IP, as the platform reports it. On Vercel,
+ * `x-vercel-forwarded-for`, `x-real-ip` and `x-forwarded-for` are all set by
+ * the platform (a client's own values are overwritten). Behind another proxy
+ * or under a bare `next start`, a client can set these headers itself, so the
+ * per-IP limits are only as trustworthy as the host (the global limits still
+ * hold).
  */
 export function clientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const first = forwarded?.split(",")[0]?.trim();
-  if (first) return first;
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
+  for (const header of ["x-vercel-forwarded-for", "x-real-ip", "x-forwarded-for"]) {
+    const first = request.headers.get(header)?.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return "unknown";
 }
 
 /**
- * Count one request to `route` against its per-IP and global limits. Returns
- * the decision; a refused request isn't counted against the global limit.
- * A store failure lets the request through (and is logged).
+ * The rate-limit key for an IP. An IPv6 client usually holds a whole /64, so
+ * IPv6 addresses are keyed by their /64 prefix; IPv4 by the full address.
+ */
+export function ipKey(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const full = ip.includes("::")
+    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right]
+    : left;
+  return `${full
+    .slice(0, 4)
+    .map((h) => h.replace(/^0+(?=.)/, "") || "0")
+    .join(":")}::/64`;
+}
+
+/**
+ * Count one request to `route` against its per-IP and global limits. A
+ * request the per-IP limit refuses isn't counted against the global limit; one
+ * the global limit refuses has still used a per-IP slot. If the store errors
+ * (say, a wrong Redis token), this instance's memory counts instead.
  */
 export async function checkRateLimit(
   route: RateLimitedRoute,
@@ -163,13 +193,16 @@ export async function checkRateLimit(
   store: RateLimitStore = rateLimitStore(),
 ): Promise<RateLimitDecision> {
   const limits = RATE_LIMITS[route];
-  try {
-    const perIp = await store.hit(`${route}:ip:${clientIp(request)}`, limits.perIp);
+  const check = async (s: RateLimitStore) => {
+    const perIp = await s.hit(`${route}:ip:${ipKey(clientIp(request))}`, limits.perIp);
     if (!perIp.allowed) return perIp;
-    return await store.hit(`${route}:global`, limits.global);
+    return s.hit(`${route}:global`, limits.global);
+  };
+  try {
+    return await check(store);
   } catch (err) {
-    console.error("[rate-limit] check failed; allowing the request", err);
-    return { allowed: true, retryAfterSeconds: 0 };
+    console.error("[rate-limit] store failed; counting in this instance's memory", err);
+    return check(errorFallbackStore);
   }
 }
 

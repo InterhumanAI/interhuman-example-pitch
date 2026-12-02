@@ -112,20 +112,22 @@ When it's on:
 
 When it's off, pitches score on delivery only, and the results page says content scoring is off. If you turn it on for a public deployment, say so in your privacy policy: OpenAI then receives your users' audio. This app's own policy (`src/app/privacy/page.tsx`) already covers both cases.
 
-
 ## Rate limits
 
 The routes that spend your credentials are rate-limited per IP and globally (`src/lib/rate-limit.ts`):
 
 | Route | Per IP | All clients |
 |-------|--------|-------------|
-| `POST /api/interhuman/token` | 20 per 10 min | 2,000 per day |
-| `POST /api/pitch/transcribe` | 10 per 10 min | 500 per day |
-| `POST /api/pitch/score`, `POST /api/pitch/analyze` | 10 per 10 min | 1,000 per day |
+| `POST /api/interhuman/token` | 30 per 10 min | 2,000 per day |
+| `POST /api/pitch/transcribe` | 20 per 10 min | 500 per day |
+| Content scoring in `POST /api/pitch/score` and `POST /api/pitch/analyze` | 20 per 10 min | 1,000 per day |
 
-A refused request gets `429` with `Retry-After`. These routes also check that `Origin` is one of this app's, but that only stops other websites from using them from their visitors' browsers: a script can send any `Origin`. The rate limits are what bound scripted use of your Interhuman quota and OpenAI key.
+A refused token or transcription request gets `429` with `Retry-After`. A pitch past the scoring limit isn't refused: it's scored on delivery alone. These routes also check that `Origin` is one of this app's, and refuse other origins before counting them, so other websites can't use up the global limits from their visitors' browsers. That check doesn't stop a script, which can send any `Origin`: the rate limits are what bound scripted use of your Interhuman quota and OpenAI key.
 
-For the limits to hold on a serverless host, connect an Upstash Redis database (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; on Vercel, add **Upstash for Redis** from the Marketplace and connect it to the project, which sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`). Without it, each instance counts in its own memory, so the limits are only per instance. If Redis doesn't answer within 2 s, requests go through. `/api/health` reports `hasRateLimitStore`. Tune the numbers in `RATE_LIMITS`.
+- **Shared counts:** for the limits to hold on a serverless host, connect an Upstash Redis database (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; on Vercel, add **Upstash for Redis** from the Marketplace and connect it to the project, which sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`). Without it, or if Redis returns errors, each instance counts in its own memory, so the limits are only per instance. If Redis doesn't answer within 2 s, the request goes through. `/api/health` reports `hasRateLimitStore` (whether the variables are set, not whether Redis answers).
+- **Client IPs:** the per-IP limits trust the platform's client-IP headers, which Vercel sets itself. Behind another proxy, or with a bare `next start`, a client can set them, so only the global limits hold. IPv6 clients are counted by their /64.
+- **Shared networks:** a room on one IP (an office, an event) shares the per-IP limits. Raise them in `RATE_LIMITS` for a demo day.
+
 ## Supabase Setup (Optional)
 
 The app works without Supabase - you just won't have a persistent leaderboard.

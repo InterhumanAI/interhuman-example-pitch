@@ -3,7 +3,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 
 import { rateLimitResponse } from "@/lib/rate-limit";
-import { readTranscribeRequest } from "@/lib/request-guards";
+import { isAllowedOrigin, readTranscribeRequest } from "@/lib/request-guards";
 import {
   isContentScoringEnabled,
   transcribePitchAudio,
@@ -39,7 +39,12 @@ export async function POST(request: Request) {
   // The origin check only stops other websites' pages from calling this
   // route; a script can forge Origin. The rate limits bound what any one
   // client, and all clients together, can spend on the OpenAI key.
-  // Counted before the body is read, so refused callers cost no buffering.
+  // Order: other origins are refused without being counted (so other sites
+  // can't use up the global limit), then the limit is counted before the body
+  // is read (so refused callers cost no buffering).
+  if (!isAllowedOrigin(request.headers.get("origin"))) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403, headers: NO_STORE });
+  }
   const limited = await rateLimitResponse("transcribe", request);
   if (limited) return limited;
   const checked = await readTranscribeRequest(request);
