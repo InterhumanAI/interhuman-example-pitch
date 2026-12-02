@@ -12,6 +12,7 @@ import {
 
 import { fetchClientToken } from "@/lib/interhuman/browser-token";
 import { UPLOAD_POLL_TIMEOUT_MS } from "@/lib/interhuman/limits";
+import { retryDelayMs } from "@/lib/interhuman/upload-retry";
 
 /**
  * Analyze a finished recording as an Inter-2 upload job
@@ -21,7 +22,8 @@ import { UPLOAD_POLL_TIMEOUT_MS } from "@/lib/interhuman/limits";
  *   - one idempotency key per file, reused on every retry of its submit, so
  *     a retry after a timeout or 503 never creates a second job;
  *   - retries honor `Retry-After` (503 ih1002, 409 ih4024, 429 ih3001) plus
- *     random jitter;
+ *     random jitter, each wait clamped to 30 s; a used-up quota (ih3003,
+ *     ih3005) is not retried;
  *   - the token lives longer than the submit and every status poll.
  *
  * Resolves with the completed job's id; the server reads the job itself with
@@ -40,29 +42,9 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function jitterMs(): number {
-  return 1000 + Math.random() * 2000;
-}
-
 function filenameFor(blob: Blob): string {
   const type = (blob.type || "video/webm").split(";")[0].trim().toLowerCase();
   return type === "video/mp4" ? "pitch.mp4" : "pitch.webm";
-}
-
-/** How long to wait before retrying a submit, or null to give up. */
-function retryDelayMs(err: unknown, attempt: number): number | null {
-  if (err instanceof InterhumanApiError) {
-    if (err.retryAfterSeconds !== undefined) {
-      return err.retryAfterSeconds * 1000 + jitterMs();
-    }
-    // A 5xx without Retry-After (ih1001): back off and resend the same key.
-    if (err.status >= 500) return 2 ** attempt * 1000 + jitterMs();
-    return null;
-  }
-  // Network failure: the submit may or may not have reached the API. The
-  // idempotency key makes resending it safe.
-  if (err instanceof TypeError) return 2 ** attempt * 1000 + jitterMs();
-  return null;
 }
 
 export class UploadAnalysisError extends Error {

@@ -6,7 +6,8 @@ import { NextResponse } from "next/server";
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
 import { getInterhumanApiKey } from "@/lib/interhuman";
 import { analysisFromUploadJob } from "@/lib/interhuman/analysis";
-import { isAllowedOrigin } from "@/lib/interhuman/client-token";
+import { rateLimitResponse } from "@/lib/rate-limit";
+import { isAllowedOrigin } from "@/lib/request-guards";
 import {
   contentScoreFromTranscript,
   isContentScoringEnabled,
@@ -47,6 +48,9 @@ const MAX_JOB_AGE_MS = 20 * 60_000;
  * the browser's analysis outright.)
  */
 export async function POST(request: Request) {
+  const limited = await rateLimitResponse("score", request);
+  if (limited) return limited;
+
   let payload: AnalyzePayload;
   try {
     payload = (await request.json()) as AnalyzePayload;
@@ -128,10 +132,9 @@ export async function POST(request: Request) {
     const scoredDuration =
       job.result.duration_seconds > 0 ? job.result.duration_seconds : duration;
     const content = await contentScoreFromTranscript({
-      // Only this app's pages may spend its OpenAI key on content scoring.
-    transcript: isAllowedOrigin(request.headers.get("origin") ?? "")
-      ? payload.transcript
-      : null,
+      // Score content only for this app's pages. This stops cross-site browser
+      // use only (a script can forge Origin); the rate limit above bounds the rest.
+      transcript: isAllowedOrigin(request.headers.get("origin")) ? payload.transcript : null,
       durationSeconds: scoredDuration,
       mode,
     });

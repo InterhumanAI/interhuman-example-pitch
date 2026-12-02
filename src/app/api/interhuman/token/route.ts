@@ -7,6 +7,7 @@ import {
   mintClientToken,
   type ClientTokenPurpose,
 } from "@/lib/interhuman/client-token";
+import { rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,8 +24,16 @@ export const maxDuration = 10;
  * Either token is locked to the requesting origin (which must be this app's)
  * and capped to one pitch's worth of video. The API key never leaves the
  * server.
+ *
+ * The origin lock stops other websites from using this route from their
+ * visitors' browsers; a script can forge Origin. The per-IP and global rate
+ * limits bound how many tokens (and so how much of the Interhuman quota) any
+ * caller can take.
  */
 export async function POST(request: Request) {
+  const limited = await rateLimitResponse("token", request);
+  if (limited) return limited;
+
   let body: { purpose?: string; clientRequestId?: string };
   try {
     body = (await request.json()) as typeof body;

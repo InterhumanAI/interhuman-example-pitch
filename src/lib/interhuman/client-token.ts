@@ -4,50 +4,25 @@ import {
   AuthClient,
   InterhumanApiError,
   InterhumanConfigError,
-  Scope,
-  type ScopeValue,
 } from "@interhumanai/sdk";
 
 import { getInterhumanApiKey } from "@/lib/interhuman";
-import { MAX_PITCH_SECONDS } from "@/lib/interhuman/limits";
+import { CLIENT_TOKEN_POLICIES } from "@/lib/interhuman/limits";
+import { isAllowedOrigin } from "@/lib/request-guards";
 
 /**
  * Mints short-lived Interhuman client tokens for the browser
  * (`POST /v2/client_tokens`). The API key stays on the server: the browser only
  * ever sees a token that is scoped to one surface, locked to this app's
- * origin, and capped to the video of one pitch.
+ * origin, and capped to the video of one pitch (CLIENT_TOKEN_POLICIES).
+ *
+ * The origin lock stops other websites from using a token from their
+ * visitors' browsers. It doesn't stop a script that forges `Origin`; the
+ * token route's rate limits (src/lib/rate-limit.ts) bound that.
  */
-
-/** Extra video seconds on top of one pitch, for recorder stop latency. */
-const VIDEO_BUDGET_SLACK_SECONDS = 20;
 
 export type { ClientTokenPurpose } from "@/lib/interhuman/limits";
 import type { ClientTokenPurpose } from "@/lib/interhuman/limits";
-
-interface TokenPolicy {
-  scopes: ScopeValue[];
-  /** Token lifetime in seconds (the API clamps it to 60–3600). */
-  expiresIn: number;
-  maxDurationSeconds?: number;
-  maxConcurrent?: number;
-}
-
-const POLICIES: Record<ClientTokenPurpose, TokenPolicy> = {
-  // One live session: the pitch itself plus the graceful-close drain, and
-  // enough left over to reconnect once if the socket drops.
-  stream: {
-    scopes: [Scope.Stream],
-    expiresIn: 300,
-    maxDurationSeconds: MAX_PITCH_SECONDS + 120,
-    maxConcurrent: 1,
-  },
-  // One upload job: the token must outlive the submit (with its retries) and
-  // every status poll until the job is done. See UPLOAD_POLL_TIMEOUT_MS.
-  upload: {
-    scopes: [Scope.Upload],
-    expiresIn: 900,
-  },
-};
 
 export interface MintedClientToken {
   accessToken: string;
@@ -65,52 +40,6 @@ export class ClientTokenError extends Error {
     super(message);
     this.name = "ClientTokenError";
   }
-}
-
-function originOf(value: string | undefined): string | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  try {
-    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    return new URL(withScheme).origin;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The browser origins allowed to use this app's client tokens:
- * `NEXT_PUBLIC_APP_URL` and the URLs Vercel gives the deployment. Under
- * `next dev`, localhost on any port is allowed too (see isAllowedOrigin).
- */
-export function allowedOrigins(): Set<string> {
-  const origins = new Set<string>();
-  for (const candidate of [
-    process.env.NEXT_PUBLIC_APP_URL,
-    process.env.VERCEL_PROJECT_PRODUCTION_URL,
-    process.env.VERCEL_BRANCH_URL,
-    process.env.VERCEL_URL,
-  ]) {
-    const origin = originOf(candidate);
-    if (origin) origins.add(origin);
-  }
-  return origins;
-}
-
-/** Under `next dev`, any localhost port is this app. */
-function isLocalDevOrigin(origin: string): boolean {
-  if (process.env.NODE_ENV !== "development") return false;
-  try {
-    const { protocol, hostname } = new URL(origin);
-    return protocol === "http:" && (hostname === "localhost" || hostname === "127.0.0.1");
-  } catch {
-    return false;
-  }
-}
-
-export function isAllowedOrigin(origin: string): boolean {
-  return allowedOrigins().has(origin) || isLocalDevOrigin(origin);
 }
 
 /**
@@ -131,16 +60,16 @@ export async function mintClientToken(args: {
     );
   }
 
-  const policy = POLICIES[purpose];
+  const policy = CLIENT_TOKEN_POLICIES[purpose];
   const auth = new AuthClient();
   try {
     const token = await auth.createClientToken({
       apiKey: getInterhumanApiKey(),
-      scopes: policy.scopes,
+      scopes: [policy.scope],
       expiresIn: policy.expiresIn,
       maxDurationSeconds: policy.maxDurationSeconds,
       maxConcurrent: policy.maxConcurrent,
-      maxVideoSeconds: MAX_PITCH_SECONDS + VIDEO_BUDGET_SLACK_SECONDS,
+      maxVideoSeconds: policy.maxVideoSeconds,
       allowedOrigins: [origin],
       clientRequestId,
     });

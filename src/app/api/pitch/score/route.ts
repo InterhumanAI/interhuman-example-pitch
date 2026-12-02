@@ -3,7 +3,8 @@ import "server-only";
 import { NextResponse } from "next/server";
 
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
-import { isAllowedOrigin } from "@/lib/interhuman/client-token";
+import { rateLimitResponse } from "@/lib/rate-limit";
+import { isAllowedOrigin } from "@/lib/request-guards";
 import {
   contentScoreFromTranscript,
   isContentScoringEnabled,
@@ -33,6 +34,9 @@ interface ScorePayload {
  * /api/pitch/transcribe, blends in a content score.
  */
 export async function POST(request: Request) {
+  const limited = await rateLimitResponse("score", request);
+  if (limited) return limited;
+
   let payload: ScorePayload;
   try {
     payload = (await request.json()) as ScorePayload;
@@ -55,10 +59,9 @@ export async function POST(request: Request) {
   // Graceful degradation: content scoring off, no transcript, or any failure
   // → delivery-only.
   const content = await contentScoreFromTranscript({
-    // Only this app's pages may spend its OpenAI key on content scoring.
-    transcript: isAllowedOrigin(request.headers.get("origin") ?? "")
-      ? payload.transcript
-      : null,
+    // Score content only for this app's pages. This stops cross-site browser
+    // use only (a script can forge Origin); the rate limit above bounds the rest.
+    transcript: isAllowedOrigin(request.headers.get("origin")) ? payload.transcript : null,
     durationSeconds: duration,
     mode,
   });

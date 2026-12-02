@@ -123,6 +123,7 @@ export default function PrivacyPolicyPage() {
                 <h4 className="font-medium text-sm mb-1">Stored Locally (Your Browser)</h4>
                 <ul className="text-sm text-muted-foreground space-y-1">
                   <li>• Video recordings and thumbnails</li>
+                  <li>• When content scoring is on, each take&apos;s audio-only recording, kept with its video</li>
                   <li>• Analysis scores and feedback</li>
                   <li>• Badges earned</li>
                   <li>• Your recording consent record (which version you agreed to, and when)</li>
@@ -189,8 +190,10 @@ export default function PrivacyPolicyPage() {
               <li className="flex gap-2">
                 <span className="text-primary font-bold">•</span>
                 <div>
-                  <strong className="text-foreground">Vercel</strong> — Hosts this app. It
-                  never receives your recording. See{" "}
+                  <strong className="text-foreground">Vercel</strong> — Hosts this app and
+                  runs its server. It never receives your video. When content scoring is on,
+                  your pitch&apos;s audio passes through it, in memory only, on its way to
+                  OpenAI. See{" "}
                   <a
                     href="https://vercel.com/legal/privacy-policy"
                     className="text-primary hover:underline"

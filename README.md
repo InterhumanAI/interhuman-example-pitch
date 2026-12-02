@@ -84,6 +84,8 @@ Open [http://localhost:3000](http://localhost:3000) to see the app.
 | `NEXT_PUBLIC_APP_URL` | On a custom domain | Public site URL, used for share links and metadata. The token route mints Interhuman client tokens only for this origin, Vercel's own deployment URLs (`VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`) and, under `npm run dev`, `http://localhost:3000` |
 | `OPENAI_API_KEY` | No | Turns on content scoring (server-side only). See [Content scoring](#content-scoring-optional) |
 | `OPENAI_BASE_URL` | No | OpenAI endpoint, e.g. `https://eu.api.openai.com/v1` for EU data residency (needs a key from an EU-residency OpenAI project) |
+| `UPSTASH_REDIS_REST_URL` | Recommended in production | Upstash Redis REST URL. Shares the [rate limits](#rate-limits) across serverless instances. Vercel's Upstash integration sets `KV_REST_API_URL` instead, which also works |
+| `UPSTASH_REDIS_REST_TOKEN` | With the URL | Upstash Redis REST token (server-side only; or `KV_REST_API_TOKEN`) |
 
 Example `.env`:
 ```env
@@ -110,6 +112,20 @@ When it's on:
 
 When it's off, pitches score on delivery only, and the results page says content scoring is off. If you turn it on for a public deployment, say so in your privacy policy: OpenAI then receives your users' audio. This app's own policy (`src/app/privacy/page.tsx`) already covers both cases.
 
+
+## Rate limits
+
+The routes that spend your credentials are rate-limited per IP and globally (`src/lib/rate-limit.ts`):
+
+| Route | Per IP | All clients |
+|-------|--------|-------------|
+| `POST /api/interhuman/token` | 20 per 10 min | 2,000 per day |
+| `POST /api/pitch/transcribe` | 10 per 10 min | 500 per day |
+| `POST /api/pitch/score`, `POST /api/pitch/analyze` | 10 per 10 min | 1,000 per day |
+
+A refused request gets `429` with `Retry-After`. These routes also check that `Origin` is one of this app's, but that only stops other websites from using them from their visitors' browsers: a script can send any `Origin`. The rate limits are what bound scripted use of your Interhuman quota and OpenAI key.
+
+For the limits to hold on a serverless host, connect an Upstash Redis database (`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; on Vercel, add **Upstash for Redis** from the Marketplace and connect it to the project, which sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`). Without it, each instance counts in its own memory, so the limits are only per instance. If Redis doesn't answer within 2 s, requests go through. `/api/health` reports `hasRateLimitStore`. Tune the numbers in `RATE_LIMITS`.
 ## Supabase Setup (Optional)
 
 The app works without Supabase - you just won't have a persistent leaderboard.
@@ -173,7 +189,10 @@ src/
 │   │   ├── client-token.ts         # Client-token minting (server)
 │   │   ├── live-stream.ts          # Live Inter-2 stream (browser)
 │   │   ├── upload-job.ts           # Inter-2 upload job (browser)
+│   │   ├── upload-retry.ts         # When to retry an upload submit
 │   │   └── analysis.ts             # Stream events / job result → analysis
+│   ├── rate-limit.ts               # Per-IP and global rate limits (Upstash Redis)
+│   ├── request-guards.ts           # Origin check, transcription request checks
 │   ├── scoring.ts                  # Score calculations
 │   ├── db.ts                       # Supabase client
 │   ├── video-storage.ts            # IndexedDB local video storage
@@ -263,7 +282,9 @@ let job = await client.upload.submit({
   model: "inter-2",
   include: ["signals", "conversation_quality_overall", "conversation_quality_timeline"],
   idempotencyKey,
-}); // retried on 503 ih1002 / 409 ih4024 / 429 after Retry-After + jitter
+});
+// Retried on 503 ih1002 / 409 ih4024 / 429 after Retry-After + jitter, each wait
+// clamped to 30 s. A used-up quota (ih3003, ih3005) isn't retried.
 job = await client.upload.waitForJob(job, { timeoutMs: 10 * 60_000 });
 ```
 
@@ -300,7 +321,7 @@ Founders who reframe prevention questions with promotion-focused answers raise 7
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FInterhumanAI%2Finterhuman-example-pitch&project-name=the-pitch-practice&repository-name=the-pitch-practice&env=INTERHUMAN_API_KEY&env=NEXT_PUBLIC_SUPABASE_URL&env=NEXT_PUBLIC_SUPABASE_ANON_KEY&env=SUPABASE_SERVICE_ROLE_KEY&envDescription=INTERHUMAN_API_KEY%20is%20required.%20On%20a%20custom%20domain%2C%20also%20set%20NEXT_PUBLIC_APP_URL%20to%20it%20(only%20this%20app's%20origins%20can%20get%20analysis%20tokens).%20For%20the%20leaderboard%2C%20set%20all%20three%20Supabase%20variables%20and%20apply%20supabase%2Fschema.sql%20in%20the%20Supabase%20SQL%20Editor%2C%20then%20redeploy%20Production.&envLink=https%3A%2F%2Fdocs.interhuman.ai%2Fhow-to%2Fget-api-key)
 
-The deploy flow prompts for `INTERHUMAN_API_KEY`, which is required for pitch analysis. Analysis tokens are issued only to this app's origins: Vercel's deployment URLs work as-is, and on a custom domain you also set `NEXT_PUBLIC_APP_URL` to it. Add the optional Supabase variables later if you want persistent leaderboard data.
+The deploy flow prompts for `INTERHUMAN_API_KEY`, which is required for pitch analysis. Analysis tokens are issued only to this app's origins: Vercel's deployment URLs work as-is, and on a custom domain you also set `NEXT_PUBLIC_APP_URL` to it. Add the optional Supabase variables later if you want persistent leaderboard data. For a public deployment, also connect Upstash Redis so the [rate limits](#rate-limits) hold across serverless instances.
 
 #### Manual import
 
@@ -308,6 +329,7 @@ The deploy flow prompts for `INTERHUMAN_API_KEY`, which is required for pitch an
 2. Import the repo in [Vercel](https://vercel.com)
 3. Add your environment variables in Vercel's dashboard
 4. Set `NEXT_PUBLIC_APP_URL` to your production URL (for example, `https://thepitchpractice.com`)
+5. Connect Upstash Redis (Vercel Marketplace → **Upstash for Redis**), or set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, so the [rate limits](#rate-limits) are shared across instances
 
 ## License
 
