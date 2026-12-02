@@ -6,8 +6,7 @@ import { NextResponse } from "next/server";
 import { completePitchAnalysis } from "@/lib/complete-pitch-analysis";
 import { getInterhumanApiKey } from "@/lib/interhuman";
 import { analysisFromUploadJob } from "@/lib/interhuman/analysis";
-import { checkRateLimit } from "@/lib/rate-limit";
-import { isAllowedOrigin } from "@/lib/request-guards";
+import { transcriptToScore } from "@/lib/transcript-to-score";
 import {
   contentScoreFromTranscript,
   isContentScoringEnabled,
@@ -151,21 +150,4 @@ export async function POST(request: Request) {
     const message = err instanceof Error ? err.message : "Analysis failed";
     return NextResponse.json({ error: message }, { status: 502 });
   }
-}
-
-/**
- * The transcript to content-score, or null to score delivery alone. Only this
- * app's pages get a content score; that stops cross-site browser use only (a
- * script can forge Origin), so a pitch with a transcript is also counted
- * against the "score" rate limit, and one past it is scored on delivery alone
- * rather than refused. Other origins aren't counted.
- */
-async function transcriptToScore(
-  request: Request,
-  transcript: string | null | undefined,
-): Promise<string | null> {
-  if (!transcript || !isContentScoringEnabled()) return null;
-  if (!isAllowedOrigin(request.headers.get("origin"))) return null;
-  const { allowed } = await checkRateLimit("score", request);
-  return allowed ? transcript : null;
 }

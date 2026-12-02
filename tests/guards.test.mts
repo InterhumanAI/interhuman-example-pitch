@@ -239,6 +239,17 @@ test("rate limit: IPv6 clients are keyed by their /64", () => {
   assert.equal(ipKey("2001:db8::5"), "2001:db8:0:0::/64");
 });
 
+test("rate limit: IPv4-mapped, bracketed, zoned and ported addresses normalize", () => {
+  assert.equal(ipKey("::ffff:1.2.3.4"), "1.2.3.4");
+  assert.equal(ipKey("::FFFF:5.6.7.8"), "5.6.7.8");
+  assert.equal(ipKey("0:0:0:0:0:ffff:9.9.9.9"), "9.9.9.9");
+  assert.equal(ipKey("1.2.3.4:5678"), "1.2.3.4");
+  assert.equal(ipKey("[2001:db8::1]"), "2001:db8:0:0::/64");
+  assert.equal(ipKey("[2001:db8::1]:443"), "2001:db8:0:0::/64");
+  assert.equal(ipKey("fe80::1%eth0"), "fe80:0:0:0::/64");
+  assert.equal(ipKey("unknown"), "unknown");
+});
+
 test("rate limit: addresses in one IPv6 /64 share a limit", async () => {
   const store = new MemoryRateLimitStore();
   for (let i = 0; i < RATE_LIMITS.transcribe.perIp.requests; i++) {

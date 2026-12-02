@@ -110,13 +110,15 @@ class RedisRateLimitStore implements RateLimitStore {
         redis: this.redis,
         limiter: Ratelimit.slidingWindow(limit.requests, `${limit.windowSeconds} s`),
         prefix: "pitch-practice:rl",
-        // If Redis doesn't answer within 2 s, let the request through rather
-        // than take the app down with it.
+        // If Redis doesn't answer within 2 s, count in this instance's memory
+        // (see checkRateLimit) rather than wait on it.
         timeout: 2000,
       });
       this.limiters.set(id, limiter);
     }
-    const { success, reset } = await limiter.limit(key);
+    const { success, reset, reason } = await limiter.limit(key);
+    // Redis didn't answer in time: let the caller count in memory instead.
+    if (reason === "timeout") throw new Error("Upstash rate limit timed out");
     return {
       allowed: success,
       retryAfterSeconds: success ? 0 : Math.max(1, Math.ceil((reset - Date.now()) / 1000)),
@@ -167,9 +169,17 @@ export function clientIp(request: Request): string {
  * The rate-limit key for an IP. An IPv6 client usually holds a whole /64, so
  * IPv6 addresses are keyed by their /64 prefix; IPv4 by the full address.
  */
-export function ipKey(ip: string): string {
-  if (!ip.includes(":")) return ip;
-  const [head, tail = ""] = ip.toLowerCase().split("::");
+export function ipKey(raw: string): string {
+  let ip = raw.trim().toLowerCase();
+  // "[2001:db8::1]:443" or "[2001:db8::1]" → "2001:db8::1"
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(ip);
+  if (bracketed) ip = bracketed[1];
+  ip = ip.replace(/%.*$/, ""); // zone id
+  // IPv4, maybe with a port ("1.2.3.4:5678") or IPv4-mapped ("::ffff:1.2.3.4").
+  const v4 = /^(?:(?:0{0,4}:){0,5}ffff:|::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(ip);
+  if (v4) return v4[1];
+  if (!ip.includes(":") || !/^[0-9a-f:]+$/.test(ip)) return ip;
+  const [head, tail = ""] = ip.split("::");
   const left = head ? head.split(":") : [];
   const right = tail ? tail.split(":") : [];
   const full = ip.includes("::")
