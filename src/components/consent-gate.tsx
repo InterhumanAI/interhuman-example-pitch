@@ -21,8 +21,9 @@ interface ConsentGateProps {
 
 /**
  * Blocks camera/recording UI until the user explicitly consents to having
- * their video and audio processed for pitch analysis by Interhuman AI, and the
- * recording used under Interhuman's Model Improvement Program (always on for
+ * their video and audio processed for pitch analysis by Interhuman AI, (when
+ * content scoring is on) their audio transcribed and their words scored by
+ * OpenAI, and the recording used under Interhuman's Model Improvement Program (always on for
  * this app, not user-toggleable). Required before any getUserMedia()/recording
  * call — see src/lib/consent.ts for storage details.
  *
@@ -104,10 +105,27 @@ export function ConsentGate({ children, className }: ConsentGateProps) {
                 >
                   Interhuman AI
                 </a>{" "}
-                is an emotion-recognition system: it analyzes your video and audio
-                to estimate behavioral signals like confidence and stress. This app
-                doesn&apos;t store your recording — only the transcript, scores, and
-                feedback.
+                analyzes your video and audio to detect observable behavioral and
+                social signals, such as signs of confidence or hesitation. It
+                doesn&apos;t identify or infer your emotions. This app doesn&apos;t
+                store your recording — only the transcript, scores, and feedback.
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+              <span>
+                When this app has content scoring turned on, the audio of your
+                pitch passes through this app&apos;s server to{" "}
+                <a
+                  href="https://openai.com/policies/privacy-policy/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  OpenAI
+                </a>{" "}
+                to be transcribed, and OpenAI scores what you said. This app
+                doesn&apos;t keep the audio.
               </span>
             </div>
             <div className="flex gap-2">

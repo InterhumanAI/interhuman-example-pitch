@@ -215,7 +215,7 @@ export const DIMENSION_LABELS: Record<keyof Omit<ConversationQualityValues, "qua
   },
   rapport: {
     label: "Rapport",
-    description: "Warmth, respect, and emotional connection",
+    description: "Warmth, respect, and connection with the listener",
   },
   learning: {
     label: "Learning",
